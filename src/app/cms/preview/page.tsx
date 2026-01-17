@@ -2,7 +2,9 @@
 
 import * as React from "react";
 import { HomeTemplate } from "@/lib/templates/home";
-import { coerceHomeContent } from "@/lib/templates";
+import { ProductTemplate } from "@/lib/templates/product";
+import { ShopTemplate, coerceShopContent } from "@/lib/templates/shop";
+import { coerceHomeContent, coerceProductContent } from "@/lib/templates";
 
 type PreviewState = {
   template?: string;
@@ -16,9 +18,7 @@ export default function CmsPreviewPage() {
   const [state, setState] = React.useState<PreviewState>({});
 
   React.useEffect(() => {
-    type CmsPreviewMessage =
-      | { type: "cmsPreviewUpdate"; payload?: PreviewState }
-      | { type: string; payload?: unknown };
+    type CmsPreviewMessage = { type: "cmsPreviewUpdate"; payload?: PreviewState };
 
     function onMessage(e: MessageEvent) {
       if (e.origin !== window.location.origin) return;
@@ -33,11 +33,17 @@ export default function CmsPreviewPage() {
   }, []);
 
   const isHome = state.template === "home";
+  const isProduct = state.template === "product";
+  const isShop = state.template === "shop";
 
   return (
     <div className="min-h-screen">
       {isHome ? (
         <HomeTemplate content={coerceHomeContent(state.content)} preview />
+      ) : isProduct ? (
+        <ProductTemplate content={coerceProductContent(state.content)} preview />
+      ) : isShop ? (
+        <ShopTemplate content={coerceShopContent(state.content)} preview />
       ) : (
         <div className="min-h-screen bg-zinc-50 px-6 py-16 font-sans text-zinc-900">
           <div className="mx-auto w-full max-w-3xl">
@@ -57,4 +63,3 @@ export default function CmsPreviewPage() {
     </div>
   );
 }
-

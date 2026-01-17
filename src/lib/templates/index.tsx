@@ -5,15 +5,23 @@ import {
   homeSections,
   homeTemplate,
   type HomeSectionInstance,
-  type HomeSectionType,
   type HomeTemplateContent,
 } from "./home";
+import {
+  ProductTemplate,
+  coerceProductContent as coerceProductContentInner,
+  productTemplate,
+} from "./product";
+import { ShopTemplate, coerceShopContent, shopTemplate } from "./shop";
 import { mergeWithDefaults } from "./types";
 
 export { homeSections };
+export { coerceProductContentInner as coerceProductContent };
 
 export const templates = {
   home: homeTemplate,
+  product: productTemplate,
+  shop: shopTemplate,
 } as const;
 
 export type TemplateKey = keyof typeof templates | "basic";
@@ -212,6 +220,11 @@ export function RenderTemplate({
   if (template === "home") {
     return <HomeTemplate content={coerceHomeContent(content)} />;
   }
+  if (template === "product") {
+    return <ProductTemplate content={coerceProductContentInner(content)} />;
+  }
+  if (template === "shop") {
+    return <ShopTemplate content={coerceShopContent(content)} />;
+  }
   return <>{fallback}</>;
 }
-

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" role="img" aria-label="City bike">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f59e0b"/>
+      <stop offset="1" stop-color="#9a3412"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="900" rx="72" fill="url(#bg)"/>
+  <path d="M0 735 C 240 610, 420 910, 720 760 C 900 680, 1020 550, 1200 610 L 1200 900 L 0 900 Z" fill="url(#shine)"/>
+
+  <g transform="translate(0,20)" stroke="#fff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+    <circle cx="360" cy="600" r="140" fill="none"/>
+    <circle cx="840" cy="600" r="140" fill="none"/>
+    <path d="M360 600 L520 430 L720 430 L840 600"/>
+    <path d="M520 430 L610 600"/>
+    <path d="M720 430 L610 430"/>
+    <path d="M505 400 L455 350"/>
+    <path d="M720 430 L770 360"/>
+    <path d="M770 360 L850 360"/>
+    <path d="M450 600 L450 470"/>
+    <path d="M450 470 L520 470"/>
+  </g>
+
+  <g font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial" fill="#fff">
+    <text x="84" y="138" font-size="44" font-weight="700">City Bike</text>
+    <text x="84" y="188" font-size="20" opacity="0.85">Demo catalog image (SVG)</text>
+  </g>
+</svg>
+

@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Avoid incorrect workspace-root inference when multiple lockfiles exist on disk.
+  outputFileTracingRoot: process.cwd(),
 };
 
 export default nextConfig;

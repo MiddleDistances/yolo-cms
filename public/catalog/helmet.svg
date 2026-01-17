@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" role="img" aria-label="Helmet">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#64748b"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="900" rx="72" fill="url(#bg)"/>
+  <path d="M0 720 C 240 610, 420 900, 720 760 C 900 680, 1020 560, 1200 620 L 1200 900 L 0 900 Z" fill="url(#shine)"/>
+
+  <g transform="translate(0,10)" stroke="#fff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+    <path d="M420 520 C 450 420, 540 350, 650 350 C 780 350, 880 450, 880 580 C 880 640, 850 690, 790 720 L 520 720 C 450 720, 410 660, 410 600 C 410 575, 415 548, 420 520 Z" fill="none"/>
+    <path d="M520 720 C 540 650, 620 610, 700 610 C 760 610, 820 640, 850 690" />
+    <path d="M560 430 L600 430" />
+    <path d="M640 410 L700 410" />
+    <path d="M730 450 L790 450" />
+  </g>
+
+  <g font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial" fill="#fff">
+    <text x="84" y="138" font-size="44" font-weight="700">Helmet</text>
+    <text x="84" y="188" font-size="20" opacity="0.85">Demo catalog image (SVG)</text>
+  </g>
+</svg>
+

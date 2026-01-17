@@ -65,6 +65,7 @@ function CmsHomeWithConvex() {
   const pages = useQuery(api.pages.list, { sessionToken }) as PageDoc[] | undefined;
   const create = useMutation(api.pages.create);
   const remove = useMutation(api.pages.remove);
+  const seedDemoCatalog = useMutation(api.pages.seedDemoCatalog);
   const navbar = useQuery(api.navbar.get, {}) as NavbarDoc | null | undefined;
   const setNavbarItems = useMutation(api.navbar.setItems);
   const logout = useMutation(api.auth.logout);
@@ -75,12 +76,16 @@ function CmsHomeWithConvex() {
   const [error, setError] = React.useState<string | null>(null);
   const [isCreating, setIsCreating] = React.useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = React.useState(false);
+  const [seedError, setSeedError] = React.useState<string | null>(null);
+  const [seedIsRunning, setSeedIsRunning] = React.useState(false);
 
   const pagesById = React.useMemo(() => {
     const m = new Map<string, PageDoc>();
     for (const p of pages ?? []) m.set(p._id, p);
     return m;
   }, [pages]);
+
+  const publishedPages = React.useMemo(() => (pages ?? []).filter((p) => p.published), [pages]);
 
   const [navItems, setNavItems] = React.useState<UiNavbarItem[]>([]);
   const [navDirty, setNavDirty] = React.useState(false);
@@ -106,7 +111,7 @@ function CmsHomeWithConvex() {
     setError(null);
     setIsCreating(true);
     try {
-      const content = template === "home" ? templates.home.defaultContent : {};
+      const content = template === "basic" ? {} : templates[template].defaultContent;
       const id = await create({
         sessionToken,
         title,
@@ -122,6 +127,19 @@ function CmsHomeWithConvex() {
       setError(err instanceof Error ? err.message : "Failed to create page");
     } finally {
       setIsCreating(false);
+    }
+  }
+
+  async function onSeedDemoCatalog() {
+    setSeedError(null);
+    setSeedIsRunning(true);
+    try {
+      await seedDemoCatalog({ sessionToken, setNavbarIfEmpty: true });
+      window.location.href = "/shop";
+    } catch (err) {
+      setSeedError(err instanceof Error ? err.message : "Failed to seed demo catalog");
+    } finally {
+      setSeedIsRunning(false);
     }
   }
 
@@ -206,13 +224,16 @@ function CmsHomeWithConvex() {
               Create and edit pages.
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            <Link className="text-sm font-medium underline" href="/cms/users">
-              Users
-            </Link>
-            <Link className="text-sm font-medium underline" href="/">
-              Home
-            </Link>
+	          <div className="flex items-center gap-3">
+	            <Link className="text-sm font-medium underline" href="/cms/users">
+	              Users
+	            </Link>
+	            <Link className="text-sm font-medium underline" href="/shop">
+	              Shop
+	            </Link>
+	            <Link className="text-sm font-medium underline" href="/">
+	              Home
+	            </Link>
             <button
               type="button"
               className="text-sm font-medium underline"
@@ -238,17 +259,33 @@ function CmsHomeWithConvex() {
                 {pages ? `${pages.length} total` : "Loading…"}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsCreateModalOpen(true)}
-              className="inline-flex h-10 items-center justify-center rounded-full bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-50 dark:text-black dark:hover:bg-zinc-200"
-            >
-              Add Page
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!confirm("Create a demo shop + product pages?")) return;
+                  void onSeedDemoCatalog();
+                }}
+                disabled={seedIsRunning}
+                className="inline-flex h-10 items-center justify-center rounded-full border border-zinc-200 bg-white px-4 text-sm font-medium text-zinc-900 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900"
+              >
+                {seedIsRunning ? "Seeding…" : "Seed demo catalog"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(true)}
+                className="inline-flex h-10 items-center justify-center rounded-full bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-50 dark:text-black dark:hover:bg-zinc-200"
+              >
+                Add Page
+              </button>
+            </div>
           </div>
           <div className="mt-3 text-xs text-zinc-600 dark:text-zinc-400">
             Slugs are auto-normalized (e.g. “My Page” → “my-page”).
           </div>
+          {seedError ? (
+            <div className="mt-3 text-sm text-red-600 dark:text-red-400">{seedError}</div>
+          ) : null}
 
           <div className="mt-4 divide-y divide-zinc-200 dark:divide-zinc-800">
             {(pages ?? []).map((p) => (
@@ -312,6 +349,11 @@ function CmsHomeWithConvex() {
             <div className="divide-y divide-zinc-200 rounded-2xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-950">
               {navItems.map((it) => {
                 const isDragging = draggingNavKey === it._key;
+                const currentPage = it.type === "page" ? pagesById.get(it.pageId) : null;
+                const pageOptions =
+                  it.type === "page" && currentPage
+                    ? [currentPage, ...publishedPages.filter((p) => p._id !== currentPage._id)]
+                    : publishedPages;
                 return (
                   <div
                     key={it._key}
@@ -379,9 +421,12 @@ function CmsHomeWithConvex() {
                             }
                             className="h-10 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
                           >
-                            {(pages ?? []).map((p) => (
+                            {!currentPage ? (
+                              <option value={it.pageId}>Missing page (won’t show publicly)</option>
+                            ) : null}
+                            {pageOptions.map((p) => (
                               <option key={p._id} value={p._id}>
-                                {p.title} (/{p.slug})
+                                {p.title} (/{p.slug}){p.published ? "" : " — draft"}
                               </option>
                             ))}
                           </select>
@@ -390,6 +435,11 @@ function CmsHomeWithConvex() {
                               ? `Links to /${pagesById.get(it.pageId)!.slug}`
                               : "Referenced page not found."}
                           </div>
+                          {!currentPage ? null : !currentPage.published ? (
+                            <div className="text-xs text-amber-700 dark:text-amber-300">
+                              Draft pages won’t appear in the public navbar until published.
+                            </div>
+                          ) : null}
                         </div>
                       ) : (
                         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -481,6 +531,8 @@ function CmsHomeWithConvex() {
               >
                 <option value="basic">{getTemplateLabel("basic")}</option>
                 <option value="home">{getTemplateLabel("home")}</option>
+                <option value="shop">{getTemplateLabel("shop")}</option>
+                <option value="product">{getTemplateLabel("product")}</option>
               </select>
             </label>
 
@@ -545,7 +597,7 @@ function CmsHomeWithConvex() {
                     className="h-10 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
                   >
                     <option value="">Select a page…</option>
-                    {(pages ?? []).map((p) => (
+                    {publishedPages.map((p) => (
                       <option key={p._id} value={p._id}>
                         {p.title} (/{p.slug})
                       </option>

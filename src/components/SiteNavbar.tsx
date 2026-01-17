@@ -35,9 +35,14 @@ export function SiteNavbar({ title = "Site" }: { title?: string }) {
           {navbar === undefined || pages === undefined ? (
             <div className="text-xs text-zinc-600">Loading…</div>
           ) : items.length === 0 ? (
-            <Link className="text-sm font-medium underline" href="/cms">
-              CMS
-            </Link>
+            <div className="flex items-center gap-4">
+              <Link className="text-sm font-medium underline" href="/shop">
+                Shop
+              </Link>
+              <Link className="text-sm font-medium underline" href="/cms">
+                CMS
+              </Link>
+            </div>
           ) : (
             items.map((it, idx) => {
               if (it.type === "link") {
@@ -76,4 +81,3 @@ export function SiteNavbar({ title = "Site" }: { title?: string }) {
     </div>
   );
 }
-

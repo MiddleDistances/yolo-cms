@@ -7,7 +7,9 @@ import { useMutation, useQuery } from "convex/react";
 import { anyApi } from "convex/server";
 import { GripVertical, Trash2 } from "lucide-react";
 import type { PageDoc } from "@/lib/cmsTypes";
-import { coerceHomeContent, getTemplateLabel, type TemplateKey, templates } from "@/lib/templates";
+import { coerceHomeContent, coerceProductContent, getTemplateLabel, type TemplateKey, templates } from "@/lib/templates";
+import type { ProductSpec, ProductTemplateContent } from "@/lib/templates/product";
+import { coerceShopContent, type ShopTemplateContent } from "@/lib/templates/shop";
 import type { TemplateField, TemplateSectionDefinition } from "@/lib/templates/types";
 import { clearCmsSessionToken, readCmsSessionToken } from "@/lib/cmsSession";
 
@@ -90,11 +92,10 @@ function CmsEditWithConvex({ id }: { id: string }) {
     setBody(page.body);
     const t = ((page.template as TemplateKey | undefined) ?? "basic") as TemplateKey;
     setTemplate(t);
-    if (t === "home") {
-      setContent(coerceHomeContent(page.content));
-    } else {
-      setContent((page.content as Record<string, unknown> | undefined) ?? {});
-    }
+    if (t === "home") setContent(coerceHomeContent(page.content));
+    else if (t === "product") setContent(coerceProductContent(page.content));
+    else if (t === "shop") setContent(coerceShopContent(page.content));
+    else setContent({});
 
     // Everything should be collapsed by default.
     setOpenSections({});
@@ -124,7 +125,7 @@ function CmsEditWithConvex({ id }: { id: string }) {
     type CmsMessage =
       | { type: "cmsPreviewReady" }
       | { type: "cmsSelect"; payload?: { sectionId?: string; fieldKey?: string; itemIndex?: number } }
-      | { type: string; payload?: unknown };
+      ;
 
     function onMessage(e: MessageEvent) {
       if (e.origin !== window.location.origin) return;
@@ -140,17 +141,42 @@ function CmsEditWithConvex({ id }: { id: string }) {
         const payload = data.payload;
         const sectionId = typeof payload?.sectionId === "string" ? payload.sectionId : "";
         const fieldKey = typeof payload?.fieldKey === "string" ? payload.fieldKey : "";
+        const itemIndex = typeof payload?.itemIndex === "number" ? payload.itemIndex : undefined;
         if (!sectionId || !fieldKey) return;
-        if (template !== "home") return;
 
-        // Close everything else, open the matching path.
-        setOpenSections({ [sectionId]: true });
-        setOpenFields({ [`${sectionId}.${fieldKey}`]: true });
+        if (template === "home") {
+          // Close everything else, open the matching path.
+          setOpenSections({ [sectionId]: true });
+          setOpenFields({ [`${sectionId}.${fieldKey}`]: true });
 
-        requestAnimationFrame(() => {
-          const el = document.getElementById(`cms-section-${sectionId}`);
-          el?.scrollIntoView({ behavior: "smooth", block: "start" });
-        });
+          requestAnimationFrame(() => {
+            const el = document.getElementById(`cms-section-${sectionId}`);
+            el?.scrollIntoView({ behavior: "smooth", block: "start" });
+          });
+          return;
+        }
+
+        if (template === "product" && sectionId === "product" && fieldKey === "specs" && itemIndex !== undefined) {
+          requestAnimationFrame(() => {
+            const el = document.getElementById(`cms-field-product-specs-${itemIndex}-label`) as
+              | HTMLInputElement
+              | null;
+            el?.scrollIntoView({ behavior: "smooth", block: "center" });
+            el?.focus();
+          });
+          return;
+        }
+
+        if ((template === "product" && sectionId === "product") || (template === "shop" && sectionId === "shop")) {
+          requestAnimationFrame(() => {
+            const el = document.getElementById(`cms-field-${sectionId}-${fieldKey}`) as
+              | HTMLInputElement
+              | HTMLTextAreaElement
+              | null;
+            el?.scrollIntoView({ behavior: "smooth", block: "center" });
+            el?.focus();
+          });
+        }
       }
     }
 
@@ -168,7 +194,14 @@ function CmsEditWithConvex({ id }: { id: string }) {
     setError(null);
     setIsSaving(true);
     try {
-      const nextContent = template === "home" ? content : {};
+      const nextContent =
+        template === "home"
+          ? coerceHomeContent(content)
+          : template === "product"
+            ? coerceProductContent(content)
+            : template === "shop"
+              ? coerceShopContent(content)
+              : {};
       await update({ sessionToken, id, title, slug, published, body, template, content: nextContent });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save");
@@ -198,6 +231,44 @@ function CmsEditWithConvex({ id }: { id: string }) {
     const raw = content && typeof content === "object" ? (content as Record<string, unknown>)._sections : undefined;
     return Array.isArray(raw) ? (raw as HomeSectionInstance[]) : [];
   }, [content]);
+
+  const productContent = React.useMemo(
+    () => (template === "product" ? coerceProductContent(content) : null),
+    [template, content],
+  );
+
+  const shopContent = React.useMemo(
+    () => (template === "shop" ? coerceShopContent(content) : null),
+    [template, content],
+  );
+
+  function setProductPatch(patch: Partial<ProductTemplateContent>) {
+    setContent((prev) => ({ ...(prev ?? {}), ...patch }));
+  }
+
+  function setProductHighlightsFromText(text: string) {
+    const items = text
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setProductPatch({ highlights: items });
+  }
+
+  function setProductImagesFromText(text: string) {
+    const items = text
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setProductPatch({ images: items });
+  }
+
+  function setProductSpecs(next: ProductSpec[]) {
+    setProductPatch({ specs: next });
+  }
+
+  function setShopPatch(patch: Partial<ShopTemplateContent>) {
+    setContent((prev) => ({ ...(prev ?? {}), ...patch }));
+  }
 
   function setSectionInstances(next: HomeSectionInstance[]) {
     setContent((prev) => ({ ...(prev ?? {}), _sections: next }));
@@ -352,16 +423,17 @@ function CmsEditWithConvex({ id }: { id: string }) {
                 onChange={(e) => {
                   const next = e.target.value as TemplateKey;
                   setTemplate(next);
-                  if (next === "home") {
-                    setContent(coerceHomeContent(content));
-                  } else {
-                    setContent({});
-                  }
+                  if (next === "home") setContent(coerceHomeContent(content));
+                  else if (next === "product") setContent(coerceProductContent(content));
+                  else if (next === "shop") setContent(coerceShopContent(content));
+                  else setContent({});
                 }}
                 className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
               >
                 <option value="basic">{getTemplateLabel("basic")}</option>
                 <option value="home">{getTemplateLabel("home")}</option>
+                <option value="shop">{getTemplateLabel("shop")}</option>
+                <option value="product">{getTemplateLabel("product")}</option>
               </select>
             </label>
           </div>
@@ -605,6 +677,242 @@ function CmsEditWithConvex({ id }: { id: string }) {
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          ) : template === "product" ? (
+            <div className="mt-6">
+              <div>
+                <div className="text-sm font-semibold">Product content</div>
+                <div className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+                  These fields come from <span className="font-mono">src/lib/templates/product.tsx</span>.
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="flex flex-col gap-1 sm:col-span-2">
+                  <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Name</span>
+                  <input
+                    id="cms-field-product-name"
+                    value={productContent?.name ?? ""}
+                    onChange={(e) => setProductPatch({ name: e.target.value })}
+                    className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                    placeholder="Bianchi Oltre RC"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Brand</span>
+                  <input
+                    id="cms-field-product-brand"
+                    value={productContent?.brand ?? ""}
+                    onChange={(e) => setProductPatch({ brand: e.target.value })}
+                    className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                    placeholder="Bianchi"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Category</span>
+                  <input
+                    id="cms-field-product-category"
+                    value={productContent?.category ?? ""}
+                    onChange={(e) => setProductPatch({ category: e.target.value })}
+                    className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                    placeholder="Road Bikes"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Price (cents)</span>
+                  <input
+                    id="cms-field-product-priceCents"
+                    value={String(productContent?.priceCents ?? 0)}
+                    onChange={(e) => {
+                      const n = Number.parseInt(e.target.value.replace(/[^0-9]/g, ""), 10);
+                      setProductPatch({ priceCents: Number.isFinite(n) ? n : 0 });
+                    }}
+                    inputMode="numeric"
+                    className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                    placeholder="99999"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Compare at (cents)</span>
+                  <input
+                    id="cms-field-product-compareAtCents"
+                    value={String(productContent?.compareAtCents ?? 0)}
+                    onChange={(e) => {
+                      const n = Number.parseInt(e.target.value.replace(/[^0-9]/g, ""), 10);
+                      setProductPatch({ compareAtCents: Number.isFinite(n) ? n : 0 });
+                    }}
+                    inputMode="numeric"
+                    className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                    placeholder="0"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-6">
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    id="cms-field-product-featured"
+                    type="checkbox"
+                    checked={Boolean(productContent?.featured)}
+                    onChange={(e) => setProductPatch({ featured: e.target.checked })}
+                    className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700"
+                  />
+                  Featured
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    id="cms-field-product-inStock"
+                    type="checkbox"
+                    checked={Boolean(productContent?.inStock)}
+                    onChange={(e) => setProductPatch({ inStock: e.target.checked })}
+                    className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700"
+                  />
+                  In stock
+                </label>
+              </div>
+
+              <label className="mt-4 flex flex-col gap-1">
+                <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Description</span>
+                <textarea
+                  id="cms-field-product-description"
+                  value={productContent?.description ?? ""}
+                  onChange={(e) => setProductPatch({ description: e.target.value })}
+                  className="min-h-[140px] rounded-2xl border border-zinc-200 bg-white p-3 text-sm leading-6 outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                  placeholder="Short description…"
+                />
+              </label>
+
+              <label className="mt-4 flex flex-col gap-1">
+                <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Highlights (one per line)</span>
+                <textarea
+                  id="cms-field-product-highlights"
+                  value={(productContent?.highlights ?? []).join("\n")}
+                  onChange={(e) => setProductHighlightsFromText(e.target.value)}
+                  className="min-h-[140px] rounded-2xl border border-zinc-200 bg-white p-3 text-sm leading-6 outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                  placeholder="Endurance geometry\n2x drivetrain\nRack/fender compatible"
+                />
+              </label>
+
+              <label className="mt-4 flex flex-col gap-1">
+                <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Images (one URL per line)</span>
+                <textarea
+                  id="cms-field-product-images"
+                  value={(productContent?.images ?? []).join("\n")}
+                  onChange={(e) => setProductImagesFromText(e.target.value)}
+                  className="min-h-[140px] rounded-2xl border border-zinc-200 bg-white p-3 text-sm leading-6 outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                  placeholder="/catalog/elite/…"
+                />
+                <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                  Tip: start with <span className="font-mono">/catalog/elite/</span> to use the local images.
+                </div>
+              </label>
+
+              <div className="mt-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Specs</div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = [...(productContent?.specs ?? []), { label: "Spec", value: "Value" }];
+                      setProductSpecs(next);
+                    }}
+                    className="text-xs font-medium underline"
+                  >
+                    Add spec
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-col gap-3">
+                  {(productContent?.specs ?? []).map((s, idx) => (
+                    <div
+                      key={`${s.label}-${idx}`}
+                      className="rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950"
+                    >
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <label className="flex flex-col gap-1">
+                          <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Label</span>
+                          <input
+                            id={`cms-field-product-specs-${idx}-label`}
+                            value={s.label}
+                            onChange={(e) => {
+                              const next = (productContent?.specs ?? []).map((it, i) =>
+                                i === idx ? { ...it, label: e.target.value } : it,
+                              );
+                              setProductSpecs(next);
+                            }}
+                            className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                            placeholder="Frame"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1">
+                          <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Value</span>
+                          <input
+                            id={`cms-field-product-specs-${idx}-value`}
+                            value={s.value}
+                            onChange={(e) => {
+                              const next = (productContent?.specs ?? []).map((it, i) =>
+                                i === idx ? { ...it, value: e.target.value } : it,
+                              );
+                              setProductSpecs(next);
+                            }}
+                            className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                            placeholder="Carbon"
+                          />
+                        </label>
+                      </div>
+                      <div className="mt-2 flex items-center justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = (productContent?.specs ?? []).filter((_, i) => i !== idx);
+                            setProductSpecs(next);
+                          }}
+                          className="text-xs font-medium text-red-700 underline dark:text-red-400"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {productContent?.specs?.length ? null : (
+                    <div className="text-sm text-zinc-600 dark:text-zinc-400">
+                      No specs yet. Add a few to populate the product page.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : template === "shop" ? (
+            <div className="mt-6">
+              <div>
+                <div className="text-sm font-semibold">Shop content</div>
+                <div className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+                  These fields come from <span className="font-mono">src/lib/templates/shop.tsx</span>.
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-1 gap-4">
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Headline</span>
+                  <input
+                    id="cms-field-shop-headline"
+                    value={shopContent?.headline ?? ""}
+                    onChange={(e) => setShopPatch({ headline: e.target.value })}
+                    className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                    placeholder="Shop"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">Subheadline</span>
+                  <textarea
+                    id="cms-field-shop-subheadline"
+                    value={shopContent?.subheadline ?? ""}
+                    onChange={(e) => setShopPatch({ subheadline: e.target.value })}
+                    className="min-h-[140px] rounded-2xl border border-zinc-200 bg-white p-3 text-sm leading-6 outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                    placeholder="Browse bikes and gear."
+                  />
+                </label>
               </div>
             </div>
           ) : (
