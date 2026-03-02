@@ -1,5 +1,6 @@
 import Link from "next/link";
 import * as React from "react";
+import { CmsInlineText, CmsSelectable } from "./cmsPreviewBridge";
 import type { TemplateDefinition, TemplateSectionDefinition } from "./types";
 
 export type DrillHeroContent = {
@@ -113,6 +114,7 @@ export type DrillThemePreset = "casefleet";
 export type DrillTheme = {
   preset: DrillThemePreset;
   fontFamily: string;
+  baseFontSize: string;
   primaryColor: string;
   primaryHoverColor: string;
   primaryLightColor: string;
@@ -142,6 +144,7 @@ export type DrillTheme = {
 export const drillDefaultTheme: DrillTheme = {
   preset: "casefleet",
   fontFamily: '"Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  baseFontSize: "16px",
   primaryColor: "#4f48e4",
   primaryHoverColor: "#362de1",
   primaryLightColor: "#e8e7fc",
@@ -523,6 +526,7 @@ export function coerceDrillTheme(theme: unknown): DrillTheme {
   return {
     preset,
     fontFamily: coerceStringValue(t.fontFamily, drillDefaultTheme.fontFamily),
+    baseFontSize: coerceStringValue(t.baseFontSize, drillDefaultTheme.baseFontSize),
     primaryColor: coerceStringValue(t.primaryColor, drillDefaultTheme.primaryColor),
     primaryHoverColor: coerceStringValue(t.primaryHoverColor, drillDefaultTheme.primaryHoverColor),
     primaryLightColor: coerceStringValue(t.primaryLightColor, drillDefaultTheme.primaryLightColor),
@@ -569,22 +573,55 @@ function splitLinkLine(line: string): { label: string; href?: string } {
   return { label: raw };
 }
 
-function LinkMaybe({ label, href }: { label: string; href?: string }) {
+function LinkMaybe({
+  label,
+  href,
+  preview = false,
+  sectionId,
+  fieldKey,
+  itemIndex,
+}: {
+  label: string;
+  href?: string;
+  preview?: boolean;
+  sectionId?: string;
+  fieldKey?: string;
+  itemIndex?: number;
+}) {
   if (!label) return null;
   const isStub = !href && /stub/i.test(label);
+  const labelNode =
+    sectionId && fieldKey ? (
+      <CmsSelectable
+        enabled={preview}
+        sectionId={sectionId}
+        fieldKey={fieldKey}
+        itemIndex={itemIndex}
+      >
+        {label}
+      </CmsSelectable>
+    ) : (
+      label
+    );
   if (!href) {
-    return <span className={isStub ? "drill-stub-link" : "drill-muted-link"}>{label}</span>;
+    return <span className={isStub ? "drill-stub-link" : "drill-muted-link"}>{labelNode}</span>;
   }
   if (isExternalHref(href)) {
     return (
-      <a className="drill-link" href={href} target="_blank" rel="noreferrer">
-        {label}
+      <a
+        className="drill-link"
+        href={href}
+        target="_blank"
+        rel="noreferrer"
+        onClick={preview ? (e) => e.preventDefault() : undefined}
+      >
+        {labelNode}
       </a>
     );
   }
   return (
-    <Link className="drill-link" href={href}>
-      {label}
+    <Link className="drill-link" href={href} onClick={preview ? (e) => e.preventDefault() : undefined}>
+      {labelNode}
     </Link>
   );
 }
@@ -592,6 +629,7 @@ function LinkMaybe({ label, href }: { label: string; href?: string }) {
 function themeVars(theme: DrillTheme) {
   return {
     "--drill-font-family": theme.fontFamily,
+    "--drill-font-size-base": theme.baseFontSize,
     "--drill-color-primary": theme.primaryColor,
     "--drill-color-primary-hover": theme.primaryHoverColor,
     "--drill-color-primary-light": theme.primaryLightColor,
@@ -640,53 +678,76 @@ export function DrillVisualizationTemplate({
       ) : null}
       <main>
         {sections.map((s) => {
-            if (s.type === "hero") return <HeroSection key={s.id} content={s.data} />;
-            if (s.type === "truthCards") return <TruthCardsSection key={s.id} content={s.data} />;
-            if (s.type === "structuralProblem") return <StructuralSection key={s.id} content={s.data} />;
-            if (s.type === "proofQuote") return <ProofQuoteSection key={s.id} content={s.data} />;
-            if (s.type === "historyShift") return <HistoryShiftSection key={s.id} content={s.data} />;
-            if (s.type === "resourcesAndObjections") return <ResourcesSection key={s.id} content={s.data} />;
-            if (s.type === "finalCta") return <FinalCtaSection key={s.id} content={s.data} />;
-            return <FooterSection key={s.id} content={s.data} />;
+            if (s.type === "hero") return <HeroSection key={s.id} id={s.id} content={s.data} preview={preview} />;
+            if (s.type === "truthCards") return <TruthCardsSection key={s.id} id={s.id} content={s.data} preview={preview} />;
+            if (s.type === "structuralProblem") return <StructuralSection key={s.id} id={s.id} content={s.data} preview={preview} />;
+            if (s.type === "proofQuote") return <ProofQuoteSection key={s.id} id={s.id} content={s.data} preview={preview} />;
+            if (s.type === "historyShift") return <HistoryShiftSection key={s.id} id={s.id} content={s.data} preview={preview} />;
+            if (s.type === "resourcesAndObjections") return <ResourcesSection key={s.id} id={s.id} content={s.data} preview={preview} />;
+            if (s.type === "finalCta") return <FinalCtaSection key={s.id} id={s.id} content={s.data} preview={preview} />;
+            return <FooterSection key={s.id} id={s.id} content={s.data} preview={preview} />;
           })}
       </main>
     </div>
   );
 }
 
-function HeroSection({ content }: { content: DrillHeroContent }) {
+function HeroSection({ id, content, preview }: { id: string; content: DrillHeroContent; preview: boolean }) {
   const quickLinks = [
-    { text: content.quickLink1Text, href: content.quickLink1Href },
-    { text: content.quickLink2Text, href: content.quickLink2Href },
-    { text: content.quickLink3Text, href: content.quickLink3Href },
+    { text: content.quickLink1Text, href: content.quickLink1Href, fieldKey: "quickLink1Text" },
+    { text: content.quickLink2Text, href: content.quickLink2Href, fieldKey: "quickLink2Text" },
+    { text: content.quickLink3Text, href: content.quickLink3Href, fieldKey: "quickLink3Text" },
   ].filter((x) => x.text.trim());
 
   return (
     <section className="drill-hero">
       <div className="drill-container drill-hero-grid">
         <div className="drill-hero-copy">
-          <span className="drill-kicker">{content.kicker}</span>
-          <h1>{content.headline}</h1>
-          <p>{content.blurb}</p>
+          <span className="drill-kicker">
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="kicker" value={content.kicker} />
+          </span>
+          <h1>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="headline" value={content.headline} />
+          </h1>
+          <p>
+            <CmsInlineText
+              enabled={preview}
+              sectionId={id}
+              fieldKey="blurb"
+              value={content.blurb}
+              multiline
+            />
+          </p>
           <div className="drill-btn-group">
             <Link
               href={toHref(content.primaryCtaHref)}
               className="drill-btn drill-btn-primary"
+              onClick={preview ? (e) => e.preventDefault() : undefined}
             >
-              {content.primaryCtaText}
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="primaryCtaText" value={content.primaryCtaText} />
             </Link>
             <Link
               href={toHref(content.secondaryCtaHref)}
               className="drill-btn drill-btn-outline"
+              onClick={preview ? (e) => e.preventDefault() : undefined}
             >
-              {content.secondaryCtaText}
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="secondaryCtaText" value={content.secondaryCtaText} />
             </Link>
           </div>
           {quickLinks.length > 0 ? (
             <div className="drill-page-links">
               {quickLinks.map((q, idx) => (
-                <Link key={`${q.href}-${idx}`} href={toHref(q.href)}>
-                  {q.text}
+                <Link
+                  key={`${q.href}-${idx}`}
+                  href={toHref(q.href)}
+                  onClick={preview ? (e) => e.preventDefault() : undefined}
+                >
+                  <CmsInlineText
+                    enabled={preview}
+                    sectionId={id}
+                    fieldKey={q.fieldKey}
+                    value={q.text}
+                  />
                 </Link>
               ))}
             </div>
@@ -710,7 +771,9 @@ function HeroSection({ content }: { content: DrillHeroContent }) {
               </div>
             ) : null}
             </div>
-            <div className="drill-screen-label">{content.visualCaption}</div>
+            <div className="drill-screen-label">
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="visualCaption" value={content.visualCaption} />
+            </div>
           </div>
         </div>
       </div>
@@ -718,25 +781,33 @@ function HeroSection({ content }: { content: DrillHeroContent }) {
   );
 }
 
-function TruthCardsSection({ content }: { content: DrillTruthCardsContent }) {
+function TruthCardsSection({ id, content, preview }: { id: string; content: DrillTruthCardsContent; preview: boolean }) {
   const cards = [
-    { title: content.card1Title, body: content.card1Body },
-    { title: content.card2Title, body: content.card2Body },
-    { title: content.card3Title, body: content.card3Body },
+    { title: content.card1Title, body: content.card1Body, titleKey: "card1Title", bodyKey: "card1Body" },
+    { title: content.card2Title, body: content.card2Body, titleKey: "card2Title", bodyKey: "card2Body" },
+    { title: content.card3Title, body: content.card3Body, titleKey: "card3Title", bodyKey: "card3Body" },
   ];
 
   return (
     <section className="drill-section drill-section-alt">
       <div className="drill-container">
         <div className="drill-section-head">
-          <h2>{content.heading}</h2>
-          <p>{content.subheading}</p>
+          <h2>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="heading" value={content.heading} />
+          </h2>
+          <p>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="subheading" value={content.subheading} multiline />
+          </p>
         </div>
         <div className="drill-grid drill-grid-3">
         {cards.map((card, idx) => (
             <article key={idx} className="drill-card">
-              <h3>{card.title}</h3>
-              <p>{card.body}</p>
+              <h3>
+                <CmsInlineText enabled={preview} sectionId={id} fieldKey={card.titleKey} value={card.title} />
+              </h3>
+              <p>
+                <CmsInlineText enabled={preview} sectionId={id} fieldKey={card.bodyKey} value={card.body} multiline />
+              </p>
           </article>
         ))}
         </div>
@@ -745,35 +816,51 @@ function TruthCardsSection({ content }: { content: DrillTruthCardsContent }) {
   );
 }
 
-function StructuralSection({ content }: { content: DrillStructuralContent }) {
+function StructuralSection({ id, content, preview }: { id: string; content: DrillStructuralContent; preview: boolean }) {
   const links = [
-    { text: content.rightLink1Text, href: content.rightLink1Href },
-    { text: content.rightLink2Text, href: content.rightLink2Href },
-    { text: content.rightLink3Text, href: content.rightLink3Href },
+    { text: content.rightLink1Text, href: content.rightLink1Href, fieldKey: "rightLink1Text" },
+    { text: content.rightLink2Text, href: content.rightLink2Href, fieldKey: "rightLink2Text" },
+    { text: content.rightLink3Text, href: content.rightLink3Href, fieldKey: "rightLink3Text" },
   ].filter((x) => x.text.trim());
 
   return (
     <section className="drill-section">
       <div className="drill-container drill-feature-row">
         <article className="drill-feature-panel">
-          <span className="drill-badge">{content.badge}</span>
-          <h2>{content.leftTitle}</h2>
-          <p>{content.leftBody}</p>
+          <span className="drill-badge">
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="badge" value={content.badge} />
+          </span>
+          <h2>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="leftTitle" value={content.leftTitle} />
+          </h2>
+          <p>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="leftBody" value={content.leftBody} multiline />
+          </p>
           <ul className="drill-feature-list">
           {(content.leftBullets ?? []).map((item, idx) => (
-            <li key={`${item}-${idx}`}>{item}</li>
+            <li key={`${item}-${idx}`}>
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="leftBullets" itemIndex={idx} value={item} />
+            </li>
           ))}
         </ul>
       </article>
 
         <article className="drill-feature-panel">
-          <h2>{content.rightTitle}</h2>
-          <p>{content.rightBody}</p>
+          <h2>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="rightTitle" value={content.rightTitle} />
+          </h2>
+          <p>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="rightBody" value={content.rightBody} multiline />
+          </p>
         {links.length > 0 ? (
             <div className="drill-page-links">
             {links.map((item, idx) => (
-                <Link key={`${item.href}-${idx}`} href={toHref(item.href)}>
-                {item.text}
+                <Link
+                  key={`${item.href}-${idx}`}
+                  href={toHref(item.href)}
+                  onClick={preview ? (e) => e.preventDefault() : undefined}
+                >
+                <CmsInlineText enabled={preview} sectionId={id} fieldKey={item.fieldKey} value={item.text} />
               </Link>
             ))}
           </div>
@@ -784,25 +871,35 @@ function StructuralSection({ content }: { content: DrillStructuralContent }) {
   );
 }
 
-function ProofQuoteSection({ content }: { content: DrillProofContent }) {
+function ProofQuoteSection({ id, content, preview }: { id: string; content: DrillProofContent; preview: boolean }) {
   const outcomes = [
-    { title: content.outcome1Title, body: content.outcome1Body },
-    { title: content.outcome2Title, body: content.outcome2Body },
+    { title: content.outcome1Title, body: content.outcome1Body, titleKey: "outcome1Title", bodyKey: "outcome1Body" },
+    { title: content.outcome2Title, body: content.outcome2Body, titleKey: "outcome2Title", bodyKey: "outcome2Body" },
   ];
 
   return (
     <section className="drill-section drill-section-alt">
       <div className="drill-container drill-feature-row drill-feature-row-reverse">
         <article className="drill-feature-panel">
-          <span className="drill-badge">{content.badge}</span>
-          <h2>{content.title}</h2>
-          <p>{content.body}</p>
+          <span className="drill-badge">
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="badge" value={content.badge} />
+          </span>
+          <h2>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="title" value={content.title} />
+          </h2>
+          <p>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="body" value={content.body} multiline />
+          </p>
           <div className="drill-grid drill-grid-2">
           {outcomes.map((o, idx) => (
               <div key={idx} className="drill-step-card">
                 <div className="drill-step-num">Outcome {idx + 1}</div>
-                <h3>{o.title}</h3>
-                <p>{o.body}</p>
+                <h3>
+                  <CmsInlineText enabled={preview} sectionId={id} fieldKey={o.titleKey} value={o.title} />
+                </h3>
+                <p>
+                  <CmsInlineText enabled={preview} sectionId={id} fieldKey={o.bodyKey} value={o.body} multiline />
+                </p>
             </div>
           ))}
         </div>
@@ -810,38 +907,57 @@ function ProofQuoteSection({ content }: { content: DrillProofContent }) {
 
         <aside className="drill-pull-quote">
           <div className="drill-quote-icon">&quot;</div>
-          <p>{content.quote}</p>
-          <div className="drill-quote-attribution">{content.quoteAttribution}</div>
+          <p>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="quote" value={content.quote} multiline />
+          </p>
+          <div className="drill-quote-attribution">
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="quoteAttribution" value={content.quoteAttribution} />
+          </div>
         </aside>
       </div>
     </section>
   );
 }
 
-function HistoryShiftSection({ content }: { content: DrillHistoryContent }) {
+function HistoryShiftSection({ id, content, preview }: { id: string; content: DrillHistoryContent; preview: boolean }) {
   return (
     <section className="drill-section">
       <div className="drill-container drill-feature-row">
         <article className="drill-feature-panel">
-          <span className="drill-badge">{content.leftBadge}</span>
-          <h2>{content.leftTitle}</h2>
-          <p>{content.leftBody}</p>
+          <span className="drill-badge">
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="leftBadge" value={content.leftBadge} />
+          </span>
+          <h2>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="leftTitle" value={content.leftTitle} />
+          </h2>
+          <p>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="leftBody" value={content.leftBody} multiline />
+          </p>
           <ul className="drill-feature-list">
           {(content.leftBullets ?? []).map((item, idx) => (
-            <li key={`${item}-${idx}`}>{item}</li>
+            <li key={`${item}-${idx}`}>
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="leftBullets" itemIndex={idx} value={item} />
+            </li>
           ))}
         </ul>
       </article>
 
         <article className="drill-feature-panel">
-          <span className="drill-badge">{content.rightBadge}</span>
-          <h2>{content.rightTitle}</h2>
-          <p>{content.rightBody}</p>
+          <span className="drill-badge">
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="rightBadge" value={content.rightBadge} />
+          </span>
+          <h2>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="rightTitle" value={content.rightTitle} />
+          </h2>
+          <p>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="rightBody" value={content.rightBody} multiline />
+          </p>
         <Link
           href={toHref(content.rightCtaHref)}
             className="drill-btn drill-btn-outline"
+            onClick={preview ? (e) => e.preventDefault() : undefined}
         >
-          {content.rightCtaText}
+          <CmsInlineText enabled={preview} sectionId={id} fieldKey="rightCtaText" value={content.rightCtaText} />
         </Link>
       </article>
       </div>
@@ -849,29 +965,37 @@ function HistoryShiftSection({ content }: { content: DrillHistoryContent }) {
   );
 }
 
-function ResourcesSection({ content }: { content: DrillResourcesContent }) {
+function ResourcesSection({ id, content, preview }: { id: string; content: DrillResourcesContent; preview: boolean }) {
   const resourceCards = [
-    { title: content.resource1Title, body: content.resource1Body },
-    { title: content.resource2Title, body: content.resource2Body },
-    { title: content.resource3Title, body: content.resource3Body },
+    { title: content.resource1Title, body: content.resource1Body, titleKey: "resource1Title", bodyKey: "resource1Body" },
+    { title: content.resource2Title, body: content.resource2Body, titleKey: "resource2Title", bodyKey: "resource2Body" },
+    { title: content.resource3Title, body: content.resource3Body, titleKey: "resource3Title", bodyKey: "resource3Body" },
   ];
   const objectionCards = [
-    { title: content.objection1Title, body: content.objection1Body },
-    { title: content.objection2Title, body: content.objection2Body },
+    { title: content.objection1Title, body: content.objection1Body, titleKey: "objection1Title", bodyKey: "objection1Body" },
+    { title: content.objection2Title, body: content.objection2Body, titleKey: "objection2Title", bodyKey: "objection2Body" },
   ];
 
   return (
     <section className="drill-section drill-section-alt">
       <div className="drill-container">
         <div className="drill-section-head">
-          <h2>{content.heading}</h2>
-          <p>{content.subheading}</p>
+          <h2>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="heading" value={content.heading} />
+          </h2>
+          <p>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="subheading" value={content.subheading} multiline />
+          </p>
         </div>
         <div className="drill-grid drill-grid-3">
         {resourceCards.map((card, idx) => (
             <article key={idx} className="drill-card">
-              <h3>{card.title}</h3>
-              <p>{card.body}</p>
+              <h3>
+                <CmsInlineText enabled={preview} sectionId={id} fieldKey={card.titleKey} value={card.title} />
+              </h3>
+              <p>
+                <CmsInlineText enabled={preview} sectionId={id} fieldKey={card.bodyKey} value={card.body} multiline />
+              </p>
           </article>
         ))}
       </div>
@@ -879,8 +1003,12 @@ function ResourcesSection({ content }: { content: DrillResourcesContent }) {
         <div className="drill-grid drill-grid-2 drill-grid-top-gap">
         {objectionCards.map((card, idx) => (
             <article key={idx} className="drill-card">
-              <h3>{card.title}</h3>
-              <p>{card.body}</p>
+              <h3>
+                <CmsInlineText enabled={preview} sectionId={id} fieldKey={card.titleKey} value={card.title} />
+              </h3>
+              <p>
+                <CmsInlineText enabled={preview} sectionId={id} fieldKey={card.bodyKey} value={card.body} multiline />
+              </p>
           </article>
         ))}
         </div>
@@ -889,21 +1017,29 @@ function ResourcesSection({ content }: { content: DrillResourcesContent }) {
   );
 }
 
-function FinalCtaSection({ content }: { content: DrillCtaContent }) {
+function FinalCtaSection({ id, content, preview }: { id: string; content: DrillCtaContent; preview: boolean }) {
   return (
     <section className="drill-cta-section">
       <div className="drill-container">
-        <h2>{content.heading}</h2>
-        <p>{content.body}</p>
-        <Link href={toHref(content.buttonHref)} className="drill-btn drill-btn-primary">
-          {content.buttonText}
+        <h2>
+          <CmsInlineText enabled={preview} sectionId={id} fieldKey="heading" value={content.heading} />
+        </h2>
+        <p>
+          <CmsInlineText enabled={preview} sectionId={id} fieldKey="body" value={content.body} multiline />
+        </p>
+        <Link
+          href={toHref(content.buttonHref)}
+          className="drill-btn drill-btn-primary"
+          onClick={preview ? (e) => e.preventDefault() : undefined}
+        >
+          <CmsInlineText enabled={preview} sectionId={id} fieldKey="buttonText" value={content.buttonText} />
         </Link>
       </div>
     </section>
   );
 }
 
-function FooterSection({ content }: { content: DrillFooterContent }) {
+function FooterSection({ id, content, preview }: { id: string; content: DrillFooterContent; preview: boolean }) {
   const featureLinks = (content.featureLinks ?? []).map(splitLinkLine).filter((x) => x.label);
   const useCaseLinks = (content.useCaseLinks ?? []).map(splitLinkLine).filter((x) => x.label);
   const resourceLinks = (content.resourceLinks ?? []).map(splitLinkLine).filter((x) => x.label);
@@ -913,39 +1049,72 @@ function FooterSection({ content }: { content: DrillFooterContent }) {
       <div className="drill-container">
         <div className="drill-footer-grid">
           <div>
-            <h4>{content.brandTitle}</h4>
-            <p>{content.brandBody}</p>
-            <p className="drill-stub-note">{content.stubNote}</p>
+            <h4>
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="brandTitle" value={content.brandTitle} />
+            </h4>
+            <p>
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="brandBody" value={content.brandBody} multiline />
+            </p>
+            <p className="drill-stub-note">
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="stubNote" value={content.stubNote} multiline />
+            </p>
         </div>
 
         <div>
-            <h4>{content.featuresTitle}</h4>
+            <h4>
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="featuresTitle" value={content.featuresTitle} />
+            </h4>
             <ul className="drill-footer-links">
             {featureLinks.map((item, idx) => (
                 <li key={idx}>
-                  <LinkMaybe label={item.label} href={item.href} />
+                  <LinkMaybe
+                    label={item.label}
+                    href={item.href}
+                    preview={preview}
+                    sectionId={id}
+                    fieldKey="featureLinks"
+                    itemIndex={idx}
+                  />
                 </li>
             ))}
             </ul>
         </div>
 
         <div>
-            <h4>{content.useCasesTitle}</h4>
+            <h4>
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="useCasesTitle" value={content.useCasesTitle} />
+            </h4>
             <ul className="drill-footer-links">
             {useCaseLinks.map((item, idx) => (
                 <li key={idx}>
-                  <LinkMaybe label={item.label} href={item.href} />
+                  <LinkMaybe
+                    label={item.label}
+                    href={item.href}
+                    preview={preview}
+                    sectionId={id}
+                    fieldKey="useCaseLinks"
+                    itemIndex={idx}
+                  />
                 </li>
             ))}
             </ul>
         </div>
 
         <div>
-            <h4>{content.resourcesTitle}</h4>
+            <h4>
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="resourcesTitle" value={content.resourcesTitle} />
+            </h4>
             <ul className="drill-footer-links">
             {resourceLinks.map((item, idx) => (
                 <li key={idx}>
-                  <LinkMaybe label={item.label} href={item.href} />
+                  <LinkMaybe
+                    label={item.label}
+                    href={item.href}
+                    preview={preview}
+                    sectionId={id}
+                    fieldKey="resourceLinks"
+                    itemIndex={idx}
+                  />
                 </li>
             ))}
             </ul>
@@ -953,9 +1122,15 @@ function FooterSection({ content }: { content: DrillFooterContent }) {
         </div>
 
         <div className="drill-footer-bottom">
-          <span>{content.bottomLeft}</span>
-          <span>{content.bottomMiddle}</span>
-          <span>{content.bottomRight}</span>
+          <span>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="bottomLeft" value={content.bottomLeft} />
+          </span>
+          <span>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="bottomMiddle" value={content.bottomMiddle} />
+          </span>
+          <span>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="bottomRight" value={content.bottomRight} />
+          </span>
         </div>
       </div>
     </footer>

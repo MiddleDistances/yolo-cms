@@ -1,5 +1,6 @@
 .drill-shell {
   --drill-font-family: "Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --drill-font-size-base: 16px;
   --drill-color-primary: #4f48e4;
   --drill-color-primary-hover: #362de1;
   --drill-color-primary-light: #e8e7fc;
@@ -26,6 +27,7 @@
   --drill-cta-gradient-end: #9089fc;
 
   font-family: var(--drill-font-family);
+  font-size: var(--drill-font-size-base);
   color: var(--drill-color-text);
   background: var(--drill-color-bg);
   line-height: 1.65;

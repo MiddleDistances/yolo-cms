@@ -1,7 +1,9 @@
 "use client";
 
 import * as React from "react";
+import { emitCmsTelemetry } from "@/lib/cmsTelemetry";
 import { isTemplateKey, RenderTemplate, type TemplateKey } from "@/lib/templates";
+import { CmsPreviewFloatingToolbar } from "@/lib/templates/cmsPreviewBridge";
 
 type PreviewState = {
   template?: string;
@@ -9,6 +11,14 @@ type PreviewState = {
   slug?: string;
   body?: string;
   content?: unknown;
+  inlineEditing?: {
+    enabled?: boolean;
+    canStyle?: boolean;
+  };
+  _previewMeta?: {
+    msgId?: number;
+    sentAt?: number;
+  };
 };
 
 export default function CmsPreviewPage() {
@@ -23,7 +33,19 @@ export default function CmsPreviewPage() {
       if (e.origin !== window.location.origin) return;
       if (!e.data || typeof e.data !== "object") return;
       const data = e.data as CmsPreviewMessage;
-      if (data.type === "cmsPreviewUpdate") setState(data.payload ?? {});
+      if (data.type === "cmsPreviewUpdate") {
+        const payload = (data.payload ?? {}) as PreviewState;
+        setState(payload);
+        const msgId =
+          typeof payload._previewMeta?.msgId === "number" ? payload._previewMeta.msgId : undefined;
+        if (msgId !== undefined) {
+          window.parent.postMessage(
+            { type: "cmsPreviewApplied", payload: { msgId, appliedAt: Date.now() } },
+            window.location.origin,
+          );
+          emitCmsTelemetry("preview_update_applied", { msgId });
+        }
+      }
     }
 
     window.addEventListener("message", onMessage);
@@ -50,6 +72,11 @@ export default function CmsPreviewPage() {
   return (
     <div className="min-h-screen">
       <RenderTemplate template={template} content={state.content} fallback={fallback} preview />
+      <CmsPreviewFloatingToolbar
+        enabled={Boolean(state.inlineEditing?.enabled)}
+        canStyle={Boolean(state.inlineEditing?.canStyle)}
+        template={template}
+      />
     </div>
   );
 }

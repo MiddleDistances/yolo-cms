@@ -15,6 +15,7 @@ type RichTextEditorProps = {
 const ALLOWED_TAGS = new Set([
   "p",
   "br",
+  "span",
   "strong",
   "b",
   "em",
@@ -42,7 +43,16 @@ const ALLOWED_TAGS = new Set([
 const ALLOWED_ATTRS: Record<string, Set<string>> = {
   a: new Set(["href", "target", "rel"]),
   img: new Set(["src", "alt", "title"]),
+  span: new Set(["style"]),
 };
+
+const ALLOWED_STYLE_PROPS = new Set([
+  "color",
+  "font-size",
+  "font-weight",
+  "font-style",
+  "text-decoration",
+]);
 
 function isProbablyHtml(input: string) {
   // Heuristic: if it contains an HTML tag, treat it as HTML.
@@ -82,6 +92,49 @@ function isSafeUrl(url: string) {
   } catch {
     return false;
   }
+}
+
+function isSafeStyleValue(prop: string, value: string) {
+  const v = value.trim().toLowerCase();
+  if (!v) return false;
+
+  if (prop === "color") {
+    return (
+      /^#[0-9a-f]{3,8}$/i.test(v) ||
+      /^rgba?\\(([^)]+)\\)$/i.test(v) ||
+      /^hsla?\\(([^)]+)\\)$/i.test(v)
+    );
+  }
+  if (prop === "font-size") {
+    return /^\\d+(\\.\\d+)?(px|rem|em|%)$/i.test(v);
+  }
+  if (prop === "font-weight") {
+    return /^(normal|bold|[1-9]00)$/i.test(v);
+  }
+  if (prop === "font-style") {
+    return /^(normal|italic)$/i.test(v);
+  }
+  if (prop === "text-decoration") {
+    return /^(none|underline|line-through)$/i.test(v);
+  }
+  return false;
+}
+
+function sanitizeStyleAttribute(raw: string) {
+  const parts = raw.split(";");
+  const safeParts: string[] = [];
+
+  for (const part of parts) {
+    const idx = part.indexOf(":");
+    if (idx === -1) continue;
+    const prop = part.slice(0, idx).trim().toLowerCase();
+    const value = part.slice(idx + 1).trim();
+    if (!ALLOWED_STYLE_PROPS.has(prop)) continue;
+    if (!isSafeStyleValue(prop, value)) continue;
+    safeParts.push(`${prop}: ${value}`);
+  }
+
+  return safeParts.join("; ");
 }
 
 export function sanitizeRichHtml(inputHtml: string) {
@@ -125,6 +178,12 @@ export function sanitizeRichHtml(inputHtml: string) {
 
       if (tag === "img" && attr === "src") {
         if (!isSafeUrl(value)) el.removeAttribute("src");
+      }
+
+      if (attr === "style") {
+        const safeStyle = sanitizeStyleAttribute(value);
+        if (!safeStyle) el.removeAttribute("style");
+        else el.setAttribute("style", safeStyle);
       }
     }
 
@@ -512,4 +571,3 @@ function ToolbarButton({
     </button>
   );
 }
-

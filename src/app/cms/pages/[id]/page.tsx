@@ -15,6 +15,8 @@ import {
 } from "@/lib/templates/drillVisualization";
 import type { TemplateField, TemplateSectionDefinition } from "@/lib/templates/types";
 import { clearCmsSessionToken, readCmsSessionToken } from "@/lib/cmsSession";
+import { isInlineEditingEnabled, isInlineStyleEditingEnabled } from "@/lib/cmsFlags";
+import { emitCmsTelemetry } from "@/lib/cmsTelemetry";
 import { bumpCmsPreviewReload } from "@/lib/cmsPreviewReload";
 import { RichTextEditor } from "@/components/RichTextEditor";
 import { MediaLibraryModal } from "@/components/MediaLibraryModal";
@@ -29,9 +31,109 @@ type DrillThemeField = {
   placeholder?: string;
 };
 
+type InlineEditPayload = {
+  sectionId: string;
+  fieldKey: string;
+  itemIndex?: number;
+  value: string;
+  format?: "text" | "html";
+};
+
+type PageSnapshot = {
+  title: string;
+  slug: string;
+  published: boolean;
+  body: string;
+  template: TemplateKey;
+  content: Record<string, unknown>;
+};
+
+function applyInlineEditToContent(
+  prev: Record<string, unknown>,
+  payload: InlineEditPayload,
+) {
+  const rawSections = Array.isArray(prev._sections) ? (prev._sections as unknown[]) : [];
+  let didUpdate = false;
+
+  const nextSections = rawSections.map((rawSection) => {
+    if (!rawSection || typeof rawSection !== "object") return rawSection;
+    const section = rawSection as { id?: unknown; data?: unknown };
+    if (section.id !== payload.sectionId) return rawSection;
+
+    const existingData =
+      section.data && typeof section.data === "object"
+        ? (section.data as Record<string, unknown>)
+        : {};
+    const nextData: Record<string, unknown> = { ...existingData };
+
+    if (typeof payload.itemIndex === "number") {
+      const current = Array.isArray(nextData[payload.fieldKey])
+        ? ([...(nextData[payload.fieldKey] as unknown[])] as unknown[])
+        : [];
+      while (current.length <= payload.itemIndex) current.push("");
+      current[payload.itemIndex] = payload.value;
+      nextData[payload.fieldKey] = current;
+    } else {
+      nextData[payload.fieldKey] = payload.value;
+    }
+
+    didUpdate = true;
+    return { ...(rawSection as Record<string, unknown>), data: nextData };
+  });
+
+  if (!didUpdate) return prev;
+  return { ...prev, _sections: nextSections };
+}
+
+function deepClone<T>(value: T): T {
+  if (typeof structuredClone === "function") return structuredClone(value);
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function makeSnapshot(input: PageSnapshot) {
+  return JSON.stringify({
+    title: input.title,
+    slug: input.slug,
+    published: input.published,
+    body: input.body,
+    template: input.template,
+    content: input.content,
+  });
+}
+
+function isLikelyCssColor(value: string) {
+  const v = value.trim();
+  return (
+    /^#[0-9a-f]{3,8}$/i.test(v) ||
+    /^rgba?\\(([^)]+)\\)$/i.test(v) ||
+    /^hsla?\\(([^)]+)\\)$/i.test(v)
+  );
+}
+
+function isLikelyCssLength(value: string) {
+  return /^\\d+(\\.\\d+)?(px|rem|em|%)$/i.test(value.trim());
+}
+
+function isValidThemeTokenValue(key: keyof DrillTheme, value: string) {
+  if (!value.trim()) return false;
+  if (key === "preset") return value === "casefleet";
+  if (key.toLowerCase().includes("color") || key.toLowerCase().includes("gradient")) {
+    return isLikelyCssColor(value) || /^rgba?\\(([^)]+)\\)$/i.test(value) || /^hsla?\\(([^)]+)\\)$/i.test(value);
+  }
+  if (
+    key === "baseFontSize" ||
+    key.startsWith("radius") ||
+    key === "sectionPadding"
+  ) {
+    return isLikelyCssLength(value);
+  }
+  return true;
+}
+
 const DRILL_THEME_FIELDS: readonly DrillThemeField[] = [
   { key: "preset", label: "Preset" },
   { key: "fontFamily", label: "Font family" },
+  { key: "baseFontSize", label: "Base font size", placeholder: "16px" },
   { key: "primaryColor", label: "Primary color", placeholder: "#4f48e4" },
   { key: "primaryHoverColor", label: "Primary hover", placeholder: "#362de1" },
   { key: "secondaryColor", label: "Secondary color", placeholder: "#6962e8" },
@@ -96,8 +198,14 @@ export default function CmsEditPage() {
 
 function CmsEditWithConvex({ id }: { id: string }) {
   const sessionToken = readCmsSessionToken() ?? "";
+  const inlineEditingEnabled = isInlineEditingEnabled();
+  const inlineStyleEditingEnabled = isInlineStyleEditingEnabled();
 
   const page = useQuery(api.pages.get, { sessionToken, id }) as PageDocWithTemplate | null | undefined;
+  const me = useQuery(api.auth.me, { sessionToken: sessionToken || undefined }) as
+    | { id: string; email: string; role: "admin" | "editor" }
+    | null
+    | undefined;
   const update = useMutation(api.pages.update);
   const remove = useMutation(api.pages.remove);
   const logout = useMutation(api.auth.logout);
@@ -120,25 +228,89 @@ function CmsEditWithConvex({ id }: { id: string }) {
   const [isPreviewReady, setIsPreviewReady] = React.useState(false);
   const [isUploadingTemplateImage, setIsUploadingTemplateImage] = React.useState(false);
   const [templateImageUploadError, setTemplateImageUploadError] = React.useState<string | null>(null);
+  const [baseUpdatedAt, setBaseUpdatedAt] = React.useState<number>(0);
+  const [savedSnapshot, setSavedSnapshot] = React.useState<string>("");
+  const [conflictWarning, setConflictWarning] = React.useState<string | null>(null);
+  const [previewLatencyMs, setPreviewLatencyMs] = React.useState<number | null>(null);
+  const [previewUpdatesPerMin, setPreviewUpdatesPerMin] = React.useState<number>(0);
+  const [inlineHint, setInlineHint] = React.useState<string | null>(null);
+
+  const undoStackRef = React.useRef<Record<string, unknown>[]>([]);
+  const redoStackRef = React.useRef<Record<string, unknown>[]>([]);
+  const previewSentAtRef = React.useRef<Map<number, number>>(new Map());
+  const previewUpdateTimesRef = React.useRef<number[]>([]);
+
+  const canUseInlineStyleTools =
+    inlineEditingEnabled &&
+    inlineStyleEditingEnabled &&
+    me !== undefined &&
+    me !== null &&
+    me.role === "admin";
+  const isAdminEditor = me !== undefined && me !== null && me.role === "admin";
+
+  const currentSnapshot = React.useMemo(
+    () =>
+      makeSnapshot({
+        title,
+        slug,
+        published,
+        body,
+        template,
+        content,
+      }),
+    [title, slug, published, body, template, content],
+  );
+  const hasUnsavedChanges = Boolean(savedSnapshot) && currentSnapshot !== savedSnapshot;
 
   React.useEffect(() => {
     if (!page) return;
+    const localDirty = Boolean(savedSnapshot) && currentSnapshot !== savedSnapshot;
+    if (localDirty && baseUpdatedAt && page.updatedAt !== baseUpdatedAt) {
+      setConflictWarning(
+        "A newer server version exists for this page. Save was blocked to avoid overwriting someone else’s changes.",
+      );
+      return;
+    }
+
+    const t = ((page.template as TemplateKey | undefined) ?? "basic") as TemplateKey;
+    const nextContent = coerceTemplateContent(t, page.content);
+
     setTitle(page.title);
     setSlug(page.slug);
     setPublished(page.published);
     setBody(page.body);
-    const t = ((page.template as TemplateKey | undefined) ?? "basic") as TemplateKey;
     setTemplate(t);
-    setContent(coerceTemplateContent(t, page.content));
+    setContent(nextContent);
+    setBaseUpdatedAt(page.updatedAt);
+    setSavedSnapshot(
+      makeSnapshot({
+        title: page.title,
+        slug: page.slug,
+        published: page.published,
+        body: page.body,
+        template: t,
+        content: nextContent,
+      }),
+    );
+    setConflictWarning(null);
+    undoStackRef.current = [];
+    redoStackRef.current = [];
 
     // Everything should be collapsed by default.
     setOpenSections({});
     setOpenFields({});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
 
   const sendPreviewUpdate = React.useCallback(() => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
+    const msgId = Date.now() + Math.floor(Math.random() * 1000);
+    previewSentAtRef.current.set(msgId, Date.now());
+    previewUpdateTimesRef.current.push(Date.now());
+    previewUpdateTimesRef.current = previewUpdateTimesRef.current.filter((t) => Date.now() - t <= 60_000);
+    setPreviewUpdatesPerMin(previewUpdateTimesRef.current.length);
+
     win.postMessage(
       {
         type: "cmsPreviewUpdate",
@@ -149,16 +321,35 @@ function CmsEditWithConvex({ id }: { id: string }) {
           body,
           published,
           content,
+          inlineEditing: {
+            enabled: inlineEditingEnabled,
+            canStyle: canUseInlineStyleTools,
+          },
+          _previewMeta: { msgId, sentAt: Date.now() },
         },
       },
       window.location.origin,
     );
-  }, [template, title, slug, body, published, content]);
+    emitCmsTelemetry("preview_update_sent", { msgId, template });
+  }, [template, title, slug, body, published, content, inlineEditingEnabled, canUseInlineStyleTools]);
 
   React.useEffect(() => {
     type CmsMessage =
       | { type: "cmsPreviewReady" }
       | { type: "cmsSelect"; payload?: { sectionId?: string; fieldKey?: string; itemIndex?: number } }
+      | {
+          type: "cmsInlineEdit";
+          payload?: {
+            sectionId?: string;
+            fieldKey?: string;
+            itemIndex?: number;
+            value?: string;
+            format?: "text" | "html";
+          };
+        }
+      | { type: "cmsThemeTokenEdit"; payload?: { key?: string; value?: string } }
+      | { type: "cmsPreviewApplied"; payload?: { msgId?: number; appliedAt?: number } }
+      | { type: "cmsInlineStyleApplied"; payload?: { style?: string; value?: string } }
       | { type: string; payload?: unknown };
 
     function onMessage(e: MessageEvent) {
@@ -189,27 +380,221 @@ function CmsEditWithConvex({ id }: { id: string }) {
           el?.scrollIntoView({ behavior: "smooth", block: "start" });
         });
       }
+
+      if (data.type === "cmsInlineEdit") {
+        const payload = (data as { payload?: unknown }).payload as
+          | { sectionId?: unknown; fieldKey?: unknown; itemIndex?: unknown; value?: unknown; format?: unknown }
+          | undefined;
+        const sectionId = typeof payload?.sectionId === "string" ? payload.sectionId : "";
+        const fieldKey = typeof payload?.fieldKey === "string" ? payload.fieldKey : "";
+        const value = typeof payload?.value === "string" ? payload.value : "";
+        const itemIndex =
+          typeof payload?.itemIndex === "number" && Number.isFinite(payload.itemIndex)
+            ? payload.itemIndex
+            : undefined;
+        const format = payload?.format === "html" ? "html" : "text";
+        if (!sectionId || !fieldKey || template === "basic") return;
+
+        setContent((prev) => {
+          const prevRecord =
+            prev && typeof prev === "object" ? (prev as Record<string, unknown>) : {};
+          const sections = Array.isArray(prevRecord._sections)
+            ? (prevRecord._sections as Array<Record<string, unknown>>)
+            : [];
+          const section = sections.find((s) => s.id === sectionId);
+          const sectionData =
+            section?.data && typeof section.data === "object"
+              ? (section.data as Record<string, unknown>)
+              : null;
+          if (!sectionData || !(fieldKey in sectionData)) {
+            setInlineHint(`Inline edit ignored: ${fieldKey} is not editable.`);
+            return prevRecord;
+          }
+          const currentValue = sectionData[fieldKey];
+          if (itemIndex !== undefined && !Array.isArray(currentValue)) {
+            setInlineHint(`Inline edit ignored: ${fieldKey} is not a list field.`);
+            return prevRecord;
+          }
+          if (itemIndex === undefined && Array.isArray(currentValue)) {
+            setInlineHint(`Inline edit ignored: ${fieldKey} requires item targeting.`);
+            return prevRecord;
+          }
+
+          undoStackRef.current.push(deepClone(prevRecord));
+          if (undoStackRef.current.length > 50) undoStackRef.current.shift();
+          redoStackRef.current = [];
+          setInlineHint(null);
+          emitCmsTelemetry("inline_edit_committed", { sectionId, fieldKey, format });
+
+          return applyInlineEditToContent(prevRecord, { sectionId, fieldKey, itemIndex, value, format });
+        });
+      }
+
+      if (data.type === "cmsThemeTokenEdit") {
+        const payload = (data as { payload?: unknown }).payload as
+          | { key?: unknown; value?: unknown }
+          | undefined;
+        const key = typeof payload?.key === "string" ? payload.key : "";
+        const value = typeof payload?.value === "string" ? payload.value : "";
+        if (template !== "drillVisualization" || !key || !value) return;
+        if (!canUseInlineStyleTools) {
+          setInlineHint("Style controls are restricted to admins.");
+          return;
+        }
+        if (!(key in drillDefaultTheme)) return;
+        if (!isValidThemeTokenValue(key as keyof DrillTheme, value)) {
+          setInlineHint(`Theme value rejected for ${key}.`);
+          return;
+        }
+        setContent((prev) => {
+          const prevRecord = prev && typeof prev === "object" ? (prev as Record<string, unknown>) : {};
+          undoStackRef.current.push(deepClone(prevRecord));
+          if (undoStackRef.current.length > 50) undoStackRef.current.shift();
+          redoStackRef.current = [];
+          const mergedTheme = coerceDrillTheme({
+            ...(prevRecord._theme as Record<string, unknown> | undefined),
+            [key]: value,
+          });
+          return { ...prevRecord, _theme: mergedTheme };
+        });
+        setInlineHint(null);
+        emitCmsTelemetry("inline_theme_token_changed", { key, value });
+      }
+
+      if (data.type === "cmsInlineStyleApplied") {
+        const payload = (data as { payload?: unknown }).payload as
+          | { style?: unknown; value?: unknown }
+          | undefined;
+        emitCmsTelemetry("inline_style_applied", {
+          style: typeof payload?.style === "string" ? payload.style : undefined,
+          value: typeof payload?.value === "string" ? payload.value : undefined,
+        });
+      }
+
+      if (data.type === "cmsPreviewApplied") {
+        const payload = (data as { payload?: unknown }).payload as
+          | { msgId?: unknown; appliedAt?: unknown }
+          | undefined;
+        const msgId = typeof payload?.msgId === "number" ? payload.msgId : null;
+        if (msgId === null) return;
+        const sentAt = previewSentAtRef.current.get(msgId);
+        previewSentAtRef.current.delete(msgId);
+        if (!sentAt) return;
+        const latency = Date.now() - sentAt;
+        setPreviewLatencyMs(latency);
+      }
     }
 
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [template]);
+  }, [template, canUseInlineStyleTools, content]);
 
   React.useEffect(() => {
     if (!isPreviewReady) return;
     sendPreviewUpdate();
   }, [isPreviewReady, sendPreviewUpdate]);
 
+  React.useEffect(() => {
+    if (!inlineHint) return;
+    const t = window.setTimeout(() => setInlineHint(null), 2800);
+    return () => window.clearTimeout(t);
+  }, [inlineHint]);
+
+  React.useEffect(() => {
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      if (!hasUnsavedChanges) return;
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasUnsavedChanges]);
+
+  const undoInlineEdit = React.useCallback(() => {
+    const prev = undoStackRef.current.pop();
+    if (!prev) return;
+    redoStackRef.current.push(deepClone(content));
+    setContent(prev);
+    emitCmsTelemetry("inline_edit_undo", { template });
+  }, [content, template]);
+
+  const redoInlineEdit = React.useCallback(() => {
+    const next = redoStackRef.current.pop();
+    if (!next) return;
+    undoStackRef.current.push(deepClone(content));
+    setContent(next);
+    emitCmsTelemetry("inline_edit_redo", { template });
+  }, [content, template]);
+
+  React.useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const isTypingTarget =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        Boolean(target?.closest("[contenteditable='true']"));
+      if (isTypingTarget) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        undoInlineEdit();
+      }
+      if (
+        ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") ||
+        ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "z")
+      ) {
+        e.preventDefault();
+        redoInlineEdit();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undoInlineEdit, redoInlineEdit]);
+
   async function onSave(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setConflictWarning(null);
     setIsSaving(true);
     try {
       const nextContent = template === "basic" ? {} : content;
-      await update({ sessionToken, id, title, slug, published, body, template, content: nextContent });
+      const result = (await update({
+        sessionToken,
+        id,
+        title,
+        slug,
+        published,
+        body,
+        template,
+        content: nextContent,
+        expectedUpdatedAt: baseUpdatedAt || undefined,
+      })) as unknown as { updatedAt?: number };
+      const nextUpdatedAt =
+        typeof result?.updatedAt === "number" ? result.updatedAt : Date.now();
+      setBaseUpdatedAt(nextUpdatedAt);
+      setSavedSnapshot(
+        makeSnapshot({
+          title,
+          slug,
+          published,
+          body,
+          template,
+          content: nextContent,
+        }),
+      );
+      undoStackRef.current = [];
+      redoStackRef.current = [];
+      emitCmsTelemetry("save_success", { id, template });
       bumpCmsPreviewReload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save");
+      const message = err instanceof Error ? err.message : "Failed to save";
+      setError(message);
+      if (/conflict/i.test(message)) {
+        setConflictWarning(message);
+        emitCmsTelemetry("save_conflict", { id, template });
+      } else {
+        emitCmsTelemetry("save_error", { id, template, message });
+      }
     } finally {
       setIsSaving(false);
     }
@@ -253,6 +638,10 @@ function CmsEditWithConvex({ id }: { id: string }) {
   }
 
   function setDrillThemeField(key: keyof DrillTheme, value: string) {
+    if (!isValidThemeTokenValue(key, value)) {
+      setInlineHint(`Theme value rejected for ${key}.`);
+      return;
+    }
     setContent((prev) => {
       const prevRecord = prev && typeof prev === "object" ? (prev as Record<string, unknown>) : {};
       const mergedTheme = coerceDrillTheme({
@@ -481,8 +870,24 @@ function CmsEditWithConvex({ id }: { id: string }) {
 
             <div className="flex items-center gap-3">
               <button
+                type="button"
+                onClick={undoInlineEdit}
+                disabled={undoStackRef.current.length === 0}
+                className="inline-flex h-10 items-center justify-center rounded-full border border-zinc-200 bg-white px-4 text-sm font-medium text-zinc-900 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900"
+              >
+                Undo
+              </button>
+              <button
+                type="button"
+                onClick={redoInlineEdit}
+                disabled={redoStackRef.current.length === 0}
+                className="inline-flex h-10 items-center justify-center rounded-full border border-zinc-200 bg-white px-4 text-sm font-medium text-zinc-900 hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900"
+              >
+                Redo
+              </button>
+              <button
                 type="submit"
-                disabled={isSaving}
+                disabled={isSaving || Boolean(conflictWarning)}
                 className="inline-flex h-10 items-center justify-center rounded-full bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700 disabled:opacity-50 dark:bg-zinc-50 dark:text-black dark:hover:bg-zinc-200"
               >
                 {isSaving ? "Saving…" : "Save"}
@@ -501,6 +906,53 @@ function CmsEditWithConvex({ id }: { id: string }) {
               </button>
             </div>
           </div>
+
+          {hasUnsavedChanges ? (
+            <div className="mt-3 text-sm text-amber-700 dark:text-amber-400">
+              Unsaved changes in this editing session.
+            </div>
+          ) : null}
+
+          {conflictWarning ? (
+            <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <div>{conflictWarning}</div>
+              <button
+                type="button"
+                className="mt-2 text-xs font-medium underline"
+                onClick={() => {
+                  if (!page) return;
+                  const t = ((page.template as TemplateKey | undefined) ?? "basic") as TemplateKey;
+                  const nextContent = coerceTemplateContent(t, page.content);
+                  setTitle(page.title);
+                  setSlug(page.slug);
+                  setPublished(page.published);
+                  setBody(page.body);
+                  setTemplate(t);
+                  setContent(nextContent);
+                  setBaseUpdatedAt(page.updatedAt);
+                  setSavedSnapshot(
+                    makeSnapshot({
+                      title: page.title,
+                      slug: page.slug,
+                      published: page.published,
+                      body: page.body,
+                      template: t,
+                      content: nextContent,
+                    }),
+                  );
+                  undoStackRef.current = [];
+                  redoStackRef.current = [];
+                  setConflictWarning(null);
+                }}
+              >
+                Reload latest server version
+              </button>
+            </div>
+          ) : null}
+
+          {inlineHint ? (
+            <div className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">{inlineHint}</div>
+          ) : null}
 
           {error ? (
             <div className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</div>
@@ -536,6 +988,11 @@ function CmsEditWithConvex({ id }: { id: string }) {
                   <div className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
                     CaseFLEET visual tokens. Changes are reflected in live preview and persisted with page content.
                   </div>
+                  {!isAdminEditor ? (
+                    <div className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+                      Style controls are locked to admin users.
+                    </div>
+                  ) : null}
                   <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {DRILL_THEME_FIELDS.map((f) => (
                       <label key={f.key} className="flex flex-col gap-1">
@@ -544,6 +1001,7 @@ function CmsEditWithConvex({ id }: { id: string }) {
                           <select
                             value={drillTheme.preset}
                             onChange={(e) => setDrillThemeField("preset", e.target.value)}
+                            disabled={!isAdminEditor}
                             className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
                           >
                             <option value="casefleet">CaseFLEET</option>
@@ -552,6 +1010,7 @@ function CmsEditWithConvex({ id }: { id: string }) {
                           <input
                             value={String(drillTheme[f.key] ?? "")}
                             onChange={(e) => setDrillThemeField(f.key, e.target.value)}
+                            disabled={!isAdminEditor}
                             placeholder={f.placeholder}
                             className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
                           />
@@ -773,7 +1232,16 @@ function CmsEditWithConvex({ id }: { id: string }) {
               <div className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
                 Live preview
               </div>
-              <div className="text-xs text-zinc-600 dark:text-zinc-400">Updates as you type</div>
+              <div className="text-right text-[11px] text-zinc-600 dark:text-zinc-400">
+                <div>
+                  {inlineEditingEnabled ? "Inline edit: on" : "Inline edit: off"} •{" "}
+                  {canUseInlineStyleTools ? "Style tools: admin" : "Style tools: limited"}
+                </div>
+                <div>
+                  {previewLatencyMs !== null ? `Latency ${previewLatencyMs}ms` : "Latency --"} •{" "}
+                  {previewUpdatesPerMin}/min
+                </div>
+              </div>
             </div>
             <div className="min-h-0 flex-1">
               <iframe

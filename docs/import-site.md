@@ -60,6 +60,7 @@ pages:
     content:
       _theme:
         preset: casefleet
+        baseFontSize: "16px"
         primaryColor: "#4f48e4"
         borderColor: "#dde1fb"
         sectionPadding: "72px"

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import * as React from "react";
+import { CmsInlineText, CmsSelectable } from "./cmsPreviewBridge";
 import type { TemplateDefinition, TemplateSectionDefinition } from "./types";
 
 export type HomeHeroContent = {
@@ -41,47 +42,6 @@ export type HomeSectionInstance =
 export type HomeTemplateContent = {
   _sections: HomeSectionInstance[];
 };
-
-function CmsEditable({
-  enabled,
-  sectionId,
-  fieldKey,
-  itemIndex,
-  children,
-  className,
-}: {
-  enabled: boolean;
-  sectionId: string;
-  fieldKey: string;
-  itemIndex?: number;
-  children: React.ReactNode;
-  className?: string;
-}) {
-  if (!enabled) return <>{children}</>;
-
-  return (
-    <span
-      data-cms-editable="1"
-      data-cms-section-id={sectionId}
-      data-cms-field-key={fieldKey}
-      data-cms-item-index={itemIndex !== undefined ? String(itemIndex) : undefined}
-      className={[
-        "inline-block cursor-pointer hover:outline hover:outline-2 hover:outline-blue-500 hover:outline-offset-2",
-        className ?? "",
-      ].join(" ")}
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        window.parent?.postMessage(
-          { type: "cmsSelect", payload: { sectionId, fieldKey, itemIndex } },
-          window.location.origin,
-        );
-      }}
-    >
-      {children}
-    </span>
-  );
-}
 
 const heroSection: TemplateSectionDefinition<HomeHeroContent> = {
   key: "hero",
@@ -250,9 +210,7 @@ function HomeHeroSection({
       <div className="flex items-center justify-between gap-4">
         <div className="inline-flex items-center gap-2 rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs font-medium text-zinc-700">
           <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
-          <CmsEditable enabled={preview} sectionId={id} fieldKey="kicker">
-            {content.kicker}
-          </CmsEditable>
+          <CmsInlineText enabled={preview} sectionId={id} fieldKey="kicker" value={content.kicker} />
         </div>
         <Link className="text-sm font-medium underline" href="/cms">
           CMS
@@ -262,25 +220,36 @@ function HomeHeroSection({
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center">
         <div className={heroImg ? "lg:col-span-7" : "lg:col-span-8"}>
           <h1 className="text-pretty text-4xl font-semibold tracking-tight sm:text-5xl">
-            <CmsEditable enabled={preview} sectionId={id} fieldKey="headline" className="block">
-              {content.headline}
-            </CmsEditable>
+            <CmsInlineText
+              enabled={preview}
+              sectionId={id}
+              fieldKey="headline"
+              value={content.headline}
+              as="span"
+              className="block"
+            />
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-7 text-zinc-600">
-            <CmsEditable enabled={preview} sectionId={id} fieldKey="subheadline" className="block">
-              {content.subheadline}
-            </CmsEditable>
+            <CmsInlineText
+              enabled={preview}
+              sectionId={id}
+              fieldKey="subheadline"
+              value={content.subheadline}
+              as="span"
+              className="block"
+              multiline
+            />
           </p>
         </div>
         {heroImg ? (
           <div className="lg:col-span-5">
-            <CmsEditable enabled={preview} sectionId={id} fieldKey="imageUrl" className="block">
+            <CmsSelectable enabled={preview} sectionId={id} fieldKey="imageUrl" className="block">
               <img
                 src={heroImg}
                 alt=""
                 className="w-full rounded-3xl border border-zinc-200 bg-white object-cover shadow-sm"
               />
-            </CmsEditable>
+            </CmsSelectable>
           </div>
         ) : null}
         <div className="flex flex-col gap-3 lg:col-span-4 lg:items-end">
@@ -289,18 +258,24 @@ function HomeHeroSection({
             className="inline-flex h-10 items-center justify-center rounded-full bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700"
             onClick={preview ? (e) => e.preventDefault() : undefined}
           >
-            <CmsEditable enabled={preview} sectionId={id} fieldKey="primaryCtaText">
-              {content.primaryCtaText}
-            </CmsEditable>
+            <CmsInlineText
+              enabled={preview}
+              sectionId={id}
+              fieldKey="primaryCtaText"
+              value={content.primaryCtaText}
+            />
           </Link>
           <Link
             href={content.secondaryCtaHref || "/"}
             className="inline-flex h-10 items-center justify-center rounded-full border border-zinc-200 bg-white px-4 text-sm font-medium text-zinc-900 hover:bg-zinc-100"
             onClick={preview ? (e) => e.preventDefault() : undefined}
           >
-            <CmsEditable enabled={preview} sectionId={id} fieldKey="secondaryCtaText">
-              {content.secondaryCtaText}
-            </CmsEditable>
+            <CmsInlineText
+              enabled={preview}
+              sectionId={id}
+              fieldKey="secondaryCtaText"
+              value={content.secondaryCtaText}
+            />
           </Link>
         </div>
       </div>
@@ -324,9 +299,7 @@ function HomeHighlightsSection({
           key={`${h}-${idx}`}
           className="rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs text-zinc-700"
         >
-          <CmsEditable enabled={preview} sectionId={id} fieldKey="items" itemIndex={idx}>
-            {h}
-          </CmsEditable>
+          <CmsInlineText enabled={preview} sectionId={id} fieldKey="items" itemIndex={idx} value={h} />
         </div>
       ))}
     </section>
@@ -346,9 +319,7 @@ function HomeFeaturesSection({
     <section className="rounded-3xl border border-zinc-200 bg-white p-6">
       <div className="flex items-center justify-between gap-4">
         <h2 className="text-lg font-semibold tracking-tight">
-          <CmsEditable enabled={preview} sectionId={id} fieldKey="title">
-            {content.title}
-          </CmsEditable>
+          <CmsInlineText enabled={preview} sectionId={id} fieldKey="title" value={content.title} />
         </h2>
         <div className="text-xs text-zinc-600">Template: home</div>
       </div>
@@ -359,9 +330,7 @@ function HomeFeaturesSection({
             className="rounded-2xl border border-zinc-200 bg-zinc-50 p-4"
           >
             <div className="text-sm font-medium">
-              <CmsEditable enabled={preview} sectionId={id} fieldKey="items" itemIndex={idx}>
-                {f}
-              </CmsEditable>
+              <CmsInlineText enabled={preview} sectionId={id} fieldKey="items" itemIndex={idx} value={f} />
             </div>
             <div className="mt-2 text-xs text-zinc-600">Edit this item in the CMS.</div>
           </div>
@@ -385,14 +354,18 @@ function HomeNewsletterSection({
       <div className="grid grid-cols-1 gap-6 md:grid-cols-12 md:items-center">
         <div className="md:col-span-7">
           <h3 className="text-lg font-semibold tracking-tight">
-            <CmsEditable enabled={preview} sectionId={id} fieldKey="title">
-              {content.title}
-            </CmsEditable>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="title" value={content.title} />
           </h3>
           <p className="mt-2 text-sm leading-6 text-zinc-600">
-            <CmsEditable enabled={preview} sectionId={id} fieldKey="blurb" className="block">
-              {content.blurb}
-            </CmsEditable>
+            <CmsInlineText
+              enabled={preview}
+              sectionId={id}
+              fieldKey="blurb"
+              value={content.blurb}
+              as="span"
+              className="block"
+              multiline
+            />
           </p>
         </div>
         <form className="flex flex-col gap-3 md:col-span-5" onSubmit={(e) => e.preventDefault()}>
@@ -404,9 +377,7 @@ function HomeNewsletterSection({
             type="submit"
             className="inline-flex h-10 items-center justify-center rounded-full bg-zinc-900 px-4 text-sm font-medium text-white hover:bg-zinc-700"
           >
-            <CmsEditable enabled={preview} sectionId={id} fieldKey="buttonText">
-              {content.buttonText}
-            </CmsEditable>
+            <CmsInlineText enabled={preview} sectionId={id} fieldKey="buttonText" value={content.buttonText} />
           </button>
           <div className="text-xs text-zinc-600">Demo only (no email integration).</div>
         </form>
@@ -427,9 +398,7 @@ function HomeFooterSection({
   return (
     <footer className="flex items-center justify-between gap-4 border-t border-zinc-200 pt-8 text-xs text-zinc-600">
       <div>
-        <CmsEditable enabled={preview} sectionId={id} fieldKey="leftText">
-          {content.leftText}
-        </CmsEditable>
+        <CmsInlineText enabled={preview} sectionId={id} fieldKey="leftText" value={content.leftText} />
       </div>
       <div className="flex items-center gap-3">
         <Link
@@ -437,21 +406,16 @@ function HomeFooterSection({
           href={content.link1Href || "/"}
           onClick={preview ? (e) => e.preventDefault() : undefined}
         >
-          <CmsEditable enabled={preview} sectionId={id} fieldKey="link1Text">
-            {content.link1Text}
-          </CmsEditable>
+          <CmsInlineText enabled={preview} sectionId={id} fieldKey="link1Text" value={content.link1Text} />
         </Link>
         <Link
           className="underline"
           href={content.link2Href || "/cms"}
           onClick={preview ? (e) => e.preventDefault() : undefined}
         >
-          <CmsEditable enabled={preview} sectionId={id} fieldKey="link2Text">
-            {content.link2Text}
-          </CmsEditable>
+          <CmsInlineText enabled={preview} sectionId={id} fieldKey="link2Text" value={content.link2Text} />
         </Link>
       </div>
     </footer>
   );
 }
-

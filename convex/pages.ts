@@ -99,6 +99,7 @@ export const update = mutationGeneric({
   args: {
     sessionToken: v.string(),
     id: v.id("pages"),
+    expectedUpdatedAt: v.optional(v.number()),
     slug: v.optional(v.string()),
     title: v.optional(v.string()),
     body: v.optional(v.string()),
@@ -110,6 +111,13 @@ export const update = mutationGeneric({
     await requireSession(ctx.db, args.sessionToken);
     const page = await ctx.db.get(args.id);
     if (!page) throw new Error("Page not found");
+    if (
+      typeof args.expectedUpdatedAt === "number" &&
+      Number.isFinite(args.expectedUpdatedAt) &&
+      page.updatedAt !== args.expectedUpdatedAt
+    ) {
+      throw new Error("Conflict: page was updated by another session. Reload and retry.");
+    }
 
     const patch: Partial<typeof page> & { updatedAt: number } = {
       updatedAt: nowMs(),
@@ -134,6 +142,7 @@ export const update = mutationGeneric({
     }
 
     await ctx.db.patch(args.id, patch);
+    return { updatedAt: patch.updatedAt };
   },
 });
 
@@ -144,4 +153,3 @@ export const remove = mutationGeneric({
     await ctx.db.delete(args.id);
   },
 });
-
