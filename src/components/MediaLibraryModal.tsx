@@ -34,7 +34,7 @@ export function MediaLibraryModal({
 }) {
   const items = useQuery(
     api.images.list,
-    open ? ({ sessionToken, limit } as any) : ("skip" as any),
+    open ? { sessionToken, limit } : "skip",
   ) as MediaItem[] | undefined;
 
   const generateUploadUrl = useMutation(api.images.generateUploadUrl);
@@ -80,7 +80,7 @@ export function MediaLibraryModal({
 
       await finalizeUpload({
         sessionToken,
-        storageId: storageId as any,
+        storageId,
         originalFilename: file.name,
         contentType: file.type,
         size: file.size,
@@ -214,14 +214,14 @@ export function MediaLibraryModal({
                     <button
                       type="button"
                       className="inline-flex h-8 items-center justify-center rounded-full px-3 text-xs font-medium text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-zinc-900"
-                      onClick={async () => {
-                        if (!confirm(`Delete "${it.originalFilename ?? "this image"}"?`)) return;
-                        try {
-                          await removeImage({ sessionToken, imageId: it.imageId as any });
-                        } catch (err) {
-                          setError(err instanceof Error ? err.message : "Delete failed");
-                        }
-                      }}
+                          onClick={async () => {
+                            if (!confirm(`Delete "${it.originalFilename ?? "this image"}"?`)) return;
+                            try {
+                          await removeImage({ sessionToken, imageId: it.imageId });
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : "Delete failed");
+                            }
+                          }}
                     >
                       Delete
                     </button>
@@ -235,4 +235,3 @@ export function MediaLibraryModal({
     </div>
   );
 }
-

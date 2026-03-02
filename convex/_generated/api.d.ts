@@ -11,6 +11,7 @@
 import type * as auth from "../auth.js";
 import type * as authUtils from "../authUtils.js";
 import type * as images from "../images.js";
+import type * as importSite from "../importSite.js";
 import type * as navbar from "../navbar.js";
 import type * as pages from "../pages.js";
 
@@ -24,6 +25,7 @@ declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   authUtils: typeof authUtils;
   images: typeof images;
+  importSite: typeof importSite;
   navbar: typeof navbar;
   pages: typeof pages;
 }>;

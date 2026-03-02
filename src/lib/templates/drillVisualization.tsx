@@ -1,0 +1,963 @@
+import Link from "next/link";
+import * as React from "react";
+import type { TemplateDefinition, TemplateSectionDefinition } from "./types";
+
+export type DrillHeroContent = {
+  kicker: string;
+  headline: string;
+  blurb: string;
+  primaryCtaText: string;
+  primaryCtaHref: string;
+  secondaryCtaText: string;
+  secondaryCtaHref: string;
+  quickLink1Text: string;
+  quickLink1Href: string;
+  quickLink2Text: string;
+  quickLink2Href: string;
+  quickLink3Text: string;
+  quickLink3Href: string;
+  visualMainImageUrl: string;
+  visualFloatImageUrl: string;
+  visualCaption: string;
+};
+
+export type DrillTruthCardsContent = {
+  heading: string;
+  subheading: string;
+  card1Title: string;
+  card1Body: string;
+  card2Title: string;
+  card2Body: string;
+  card3Title: string;
+  card3Body: string;
+};
+
+export type DrillStructuralContent = {
+  badge: string;
+  leftTitle: string;
+  leftBody: string;
+  leftBullets: string[];
+  rightTitle: string;
+  rightBody: string;
+  rightLink1Text: string;
+  rightLink1Href: string;
+  rightLink2Text: string;
+  rightLink2Href: string;
+  rightLink3Text: string;
+  rightLink3Href: string;
+};
+
+export type DrillProofContent = {
+  badge: string;
+  title: string;
+  body: string;
+  outcome1Title: string;
+  outcome1Body: string;
+  outcome2Title: string;
+  outcome2Body: string;
+  quote: string;
+  quoteAttribution: string;
+};
+
+export type DrillHistoryContent = {
+  leftBadge: string;
+  leftTitle: string;
+  leftBody: string;
+  leftBullets: string[];
+  rightBadge: string;
+  rightTitle: string;
+  rightBody: string;
+  rightCtaText: string;
+  rightCtaHref: string;
+};
+
+export type DrillResourcesContent = {
+  heading: string;
+  subheading: string;
+  resource1Title: string;
+  resource1Body: string;
+  resource2Title: string;
+  resource2Body: string;
+  resource3Title: string;
+  resource3Body: string;
+  objection1Title: string;
+  objection1Body: string;
+  objection2Title: string;
+  objection2Body: string;
+};
+
+export type DrillCtaContent = {
+  heading: string;
+  body: string;
+  buttonText: string;
+  buttonHref: string;
+};
+
+export type DrillFooterContent = {
+  brandTitle: string;
+  brandBody: string;
+  stubNote: string;
+  featuresTitle: string;
+  featureLinks: string[];
+  useCasesTitle: string;
+  useCaseLinks: string[];
+  resourcesTitle: string;
+  resourceLinks: string[];
+  bottomLeft: string;
+  bottomMiddle: string;
+  bottomRight: string;
+};
+
+export type DrillThemePreset = "casefleet";
+
+export type DrillTheme = {
+  preset: DrillThemePreset;
+  fontFamily: string;
+  primaryColor: string;
+  primaryHoverColor: string;
+  primaryLightColor: string;
+  secondaryColor: string;
+  midnightColor: string;
+  orangeColor: string;
+  greenColor: string;
+  backgroundColor: string;
+  softBackgroundColor: string;
+  panelBackgroundColor: string;
+  borderColor: string;
+  textColor: string;
+  textMutedColor: string;
+  textSoftColor: string;
+  radiusSm: string;
+  radiusMd: string;
+  radiusLg: string;
+  shadowSm: string;
+  shadowMd: string;
+  sectionPadding: string;
+  heroGradientStart: string;
+  heroGradientEnd: string;
+  ctaGradientStart: string;
+  ctaGradientEnd: string;
+};
+
+export const drillDefaultTheme: DrillTheme = {
+  preset: "casefleet",
+  fontFamily: '"Geist", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+  primaryColor: "#4f48e4",
+  primaryHoverColor: "#362de1",
+  primaryLightColor: "#e8e7fc",
+  secondaryColor: "#6962e8",
+  midnightColor: "#010816",
+  orangeColor: "#e14e15",
+  greenColor: "#03cfaa",
+  backgroundColor: "#ffffff",
+  softBackgroundColor: "#f7f8ff",
+  panelBackgroundColor: "#eef0ff",
+  borderColor: "#dde1fb",
+  textColor: "#111827",
+  textMutedColor: "#5b6474",
+  textSoftColor: "#7a8599",
+  radiusSm: "10px",
+  radiusMd: "14px",
+  radiusLg: "22px",
+  shadowSm: "0 2px 10px rgba(17, 24, 39, 0.05)",
+  shadowMd: "0 8px 28px rgba(79, 72, 228, 0.14)",
+  sectionPadding: "72px",
+  heroGradientStart: "rgba(128, 202, 255, 0.15)",
+  heroGradientEnd: "#ffffff",
+  ctaGradientStart: "#ff80b5",
+  ctaGradientEnd: "#9089fc",
+};
+
+export type DrillSectionType =
+  | "hero"
+  | "truthCards"
+  | "structuralProblem"
+  | "proofQuote"
+  | "historyShift"
+  | "resourcesAndObjections"
+  | "finalCta"
+  | "footer";
+
+export type DrillSectionInstance =
+  | { id: string; type: "hero"; data: DrillHeroContent }
+  | { id: string; type: "truthCards"; data: DrillTruthCardsContent }
+  | { id: string; type: "structuralProblem"; data: DrillStructuralContent }
+  | { id: string; type: "proofQuote"; data: DrillProofContent }
+  | { id: string; type: "historyShift"; data: DrillHistoryContent }
+  | { id: string; type: "resourcesAndObjections"; data: DrillResourcesContent }
+  | { id: string; type: "finalCta"; data: DrillCtaContent }
+  | { id: string; type: "footer"; data: DrillFooterContent };
+
+export type DrillVisualizationTemplateContent = {
+  _sections: DrillSectionInstance[];
+  _theme: DrillTheme;
+};
+
+const heroSection: TemplateSectionDefinition<DrillHeroContent> = {
+  key: "hero",
+  label: "Hero",
+  fields: [
+    { key: "kicker", label: "Kicker", type: "string", placeholder: "Feature: 3D Drill Visualization" },
+    { key: "headline", label: "Headline", type: "string" },
+    { key: "blurb", label: "Body", type: "text" },
+    { key: "primaryCtaText", label: "Primary CTA text", type: "string" },
+    { key: "primaryCtaHref", label: "Primary CTA href", type: "url", placeholder: "https://www.canetoad.ai/sign-in" },
+    { key: "secondaryCtaText", label: "Secondary CTA text", type: "string" },
+    { key: "secondaryCtaHref", label: "Secondary CTA href", type: "url" },
+    { key: "quickLink1Text", label: "Quick link 1 text", type: "string" },
+    { key: "quickLink1Href", label: "Quick link 1 href", type: "url" },
+    { key: "quickLink2Text", label: "Quick link 2 text", type: "string" },
+    { key: "quickLink2Href", label: "Quick link 2 href", type: "url" },
+    { key: "quickLink3Text", label: "Quick link 3 text", type: "string" },
+    { key: "quickLink3Href", label: "Quick link 3 href", type: "url" },
+    { key: "visualMainImageUrl", label: "Main hero image", type: "image" },
+    { key: "visualFloatImageUrl", label: "Floating card image", type: "image" },
+    { key: "visualCaption", label: "Visual caption", type: "string" },
+  ],
+  defaultContent: {
+    kicker: "Feature: 3D Drill Visualization",
+    headline: "Stop reading drill claims in isolation. Verify geometry directly.",
+    blurb:
+      "Announcements present selected intersections. Decisions require spatial continuity, orientation, and historical campaign context.",
+    primaryCtaText: "Get Early Access",
+    primaryCtaHref: "https://www.canetoad.ai/sign-in",
+    secondaryCtaText: "View Investor Use Case",
+    secondaryCtaHref: "/use-cases/mining-investors",
+    quickLink1Text: "Armchair Prospecting",
+    quickLink1Href: "/features/tenement-tracking",
+    quickLink2Text: "Automated ASX Ingestion",
+    quickLink2Href: "/features/company-intelligence",
+    quickLink3Text: "Time Slider",
+    quickLink3Href: "/features/timeline-maker",
+    visualMainImageUrl: "/yolo-1.png",
+    visualFloatImageUrl: "/yolo-1.png",
+    visualCaption: "Rotate, sequence, and inspect drill arrays linked to source announcements",
+  },
+};
+
+const truthCardsSection: TemplateSectionDefinition<DrillTruthCardsContent> = {
+  key: "truthCards",
+  label: "Truth Cards",
+  fields: [
+    { key: "heading", label: "Section heading", type: "string" },
+    { key: "subheading", label: "Section subheading", type: "text" },
+    { key: "card1Title", label: "Card 1 title", type: "string" },
+    { key: "card1Body", label: "Card 1 body", type: "text" },
+    { key: "card2Title", label: "Card 2 title", type: "string" },
+    { key: "card2Body", label: "Card 2 body", type: "text" },
+    { key: "card3Title", label: "Card 3 title", type: "string" },
+    { key: "card3Body", label: "Card 3 body", type: "text" },
+  ],
+  defaultContent: {
+    heading: "Geometry over narratives. Truth over spin.",
+    subheading:
+      "This section establishes the shift from promotional snippets to structural verification.",
+    card1Title: "Spatial truth first",
+    card1Body:
+      "Geology exists in 3D, but market participants are asked to trust 2D snippets and promotional language.",
+    card2Title: "Precise verification",
+    card2Body: "Measure strike, plunge, and continuity to test whether intercepts are coherent.",
+    card3Title: "Pull-model diligence",
+    card3Body: "Stop consuming curated narratives. Pull raw context and challenge every claim directly.",
+  },
+};
+
+const structuralProblemSection: TemplateSectionDefinition<DrillStructuralContent> = {
+  key: "structuralProblem",
+  label: "Structural Problem",
+  fields: [
+    { key: "badge", label: "Badge", type: "string" },
+    { key: "leftTitle", label: "Left title", type: "string" },
+    { key: "leftBody", label: "Left body", type: "text" },
+    { key: "leftBullets", label: "Left bullets (one per line)", type: "stringList" },
+    { key: "rightTitle", label: "Right title", type: "string" },
+    { key: "rightBody", label: "Right body", type: "text" },
+    { key: "rightLink1Text", label: "Right link 1 text", type: "string" },
+    { key: "rightLink1Href", label: "Right link 1 href", type: "url" },
+    { key: "rightLink2Text", label: "Right link 2 text", type: "string" },
+    { key: "rightLink2Href", label: "Right link 2 href", type: "url" },
+    { key: "rightLink3Text", label: "Right link 3 text", type: "string" },
+    { key: "rightLink3Href", label: "Right link 3 href", type: "url" },
+  ],
+  defaultContent: {
+    badge: "Structural Problem",
+    leftTitle: "Mining intelligence is trapped in PDFs, not geometry",
+    leftBody:
+      "CaneToad's 3D viewer counters high-variance interpretation risk by preserving context and continuity.",
+    leftBullets: [
+      "Test whether high-grade intercepts align on a defensible plane.",
+      "Check true width versus down-dip reporting distortion.",
+      "Distinguish repeated vein intersections from unrelated structures.",
+      "Retain historical campaign context while new holes arrive.",
+    ],
+    rightTitle: "Independent geometry checks in minutes",
+    rightBody:
+      "Canetoad removes extraction friction by converting announcement tables into a live model connected to source documents.",
+    rightLink1Text: "Timeline Context",
+    rightLink1Href: "/features/timeline-maker",
+    rightLink2Text: "Company Context",
+    rightLink2Href: "/features/company-intelligence",
+    rightLink3Text: "Investor Workflow",
+    rightLink3Href: "/use-cases/mining-investors",
+  },
+};
+
+const proofQuoteSection: TemplateSectionDefinition<DrillProofContent> = {
+  key: "proofQuote",
+  label: "Proof and Quote",
+  fields: [
+    { key: "badge", label: "Badge", type: "string" },
+    { key: "title", label: "Title", type: "string" },
+    { key: "body", label: "Body", type: "text" },
+    { key: "outcome1Title", label: "Outcome 1 title", type: "string" },
+    { key: "outcome1Body", label: "Outcome 1 body", type: "text" },
+    { key: "outcome2Title", label: "Outcome 2 title", type: "string" },
+    { key: "outcome2Body", label: "Outcome 2 body", type: "text" },
+    { key: "quote", label: "Quote", type: "text" },
+    { key: "quoteAttribution", label: "Quote attribution", type: "string" },
+  ],
+  defaultContent: {
+    badge: "Proof",
+    title: "The coherency test beats headline grades",
+    body:
+      "In high-variance terrain, statistical reliability is the core risk. Confirm or invalidate coherency before narrative consensus forms.",
+    outcome1Title: "Earlier invalidation",
+    outcome1Body: "Reject weak campaigns when geometry fails to support the promoted story.",
+    outcome2Title: "Faster conviction",
+    outcome2Body: "Commit capital sooner when structure and sequence confirm each other.",
+    quote:
+      "In nuggety terrain, statistical reliability is the enemy. I rotate the model to see whether intersections actually line up.",
+    quoteAttribution: "Mining Analyst - Western Australia",
+  },
+};
+
+const historyShiftSection: TemplateSectionDefinition<DrillHistoryContent> = {
+  key: "historyShift",
+  label: "History and Strategic Shift",
+  fields: [
+    { key: "leftBadge", label: "Left badge", type: "string" },
+    { key: "leftTitle", label: "Left title", type: "string" },
+    { key: "leftBody", label: "Left body", type: "text" },
+    { key: "leftBullets", label: "Left bullets (one per line)", type: "stringList" },
+    { key: "rightBadge", label: "Right badge", type: "string" },
+    { key: "rightTitle", label: "Right title", type: "string" },
+    { key: "rightBody", label: "Right body", type: "text" },
+    { key: "rightCtaText", label: "Right CTA text", type: "string" },
+    { key: "rightCtaHref", label: "Right CTA href", type: "url" },
+  ],
+  defaultContent: {
+    leftBadge: "Historical Context",
+    leftTitle: "Bridge the Sunset Clause with live reconstruction",
+    leftBody:
+      "While open-file datasets lag, Canetoad rebuilds campaign reality from ongoing disclosures so you can evaluate trend development now.",
+    leftBullets: [
+      "Watch campaigns accumulate over time in spatial context.",
+      "Compare current holes against legacy trend direction quickly.",
+      "Spot when new drilling extends toward strategic boundaries.",
+    ],
+    rightBadge: "Strategic Shift",
+    rightTitle: "From push marketing to pull diligence",
+    rightBody:
+      "Canetoad is built for skeptical operators who want to check the math directly, not consume polished promotion.",
+    rightCtaText: "See Analyst Use Case",
+    rightCtaHref: "/use-cases/analysts",
+  },
+};
+
+const resourcesSection: TemplateSectionDefinition<DrillResourcesContent> = {
+  key: "resourcesAndObjections",
+  label: "Resources and Objections",
+  fields: [
+    { key: "heading", label: "Heading", type: "string" },
+    { key: "subheading", label: "Subheading", type: "text" },
+    { key: "resource1Title", label: "Resource 1 title", type: "string" },
+    { key: "resource1Body", label: "Resource 1 body", type: "text" },
+    { key: "resource2Title", label: "Resource 2 title", type: "string" },
+    { key: "resource2Body", label: "Resource 2 body", type: "text" },
+    { key: "resource3Title", label: "Resource 3 title", type: "string" },
+    { key: "resource3Body", label: "Resource 3 body", type: "text" },
+    { key: "objection1Title", label: "Objection 1 title", type: "string" },
+    { key: "objection1Body", label: "Objection 1 body", type: "text" },
+    { key: "objection2Title", label: "Objection 2 title", type: "string" },
+    { key: "objection2Body", label: "Objection 2 body", type: "text" },
+  ],
+  defaultContent: {
+    heading: "Resources and objections handled",
+    subheading: "Key questions a serious buyer asks before trusting a 3D intelligence workflow.",
+    resource1Title: "Resource: Epistemology of exploration",
+    resource1Body: "Why 2D disclosures are deceptively dangerous for high-risk exploration decisions.",
+    resource2Title: "Resource: Infrastructure optionality",
+    resource2Body: "How road access and development geometry can reprice discovery value.",
+    resource3Title: "Resource: Coordinate normalization",
+    resource3Body: "How AGD66, GDA94, and GDA2020 transforms are handled for reliable plotting.",
+    objection1Title: "How is this different from marketing-first 3D tools?",
+    objection1Body:
+      "Canetoad operates on a pull model: it ingests what the ASX discloses whether or not a company wants a polished package.",
+    objection2Title: "What about AI extraction risk?",
+    objection2Body:
+      "Outputs are designed for rapid diligence, with source-linked verification so users can apply trust-but-verify discipline.",
+  },
+};
+
+const finalCtaSection: TemplateSectionDefinition<DrillCtaContent> = {
+  key: "finalCta",
+  label: "Final CTA",
+  fields: [
+    { key: "heading", label: "Heading", type: "string" },
+    { key: "body", label: "Body", type: "text" },
+    { key: "buttonText", label: "Button text", type: "string" },
+    { key: "buttonHref", label: "Button href", type: "url" },
+  ],
+  defaultContent: {
+    heading: "Verify structure before market narrative hardens",
+    body: "Use this page as the feature messaging baseline for 3D verification flows.",
+    buttonText: "Get Early Access",
+    buttonHref: "https://www.canetoad.ai/sign-in",
+  },
+};
+
+const footerSection: TemplateSectionDefinition<DrillFooterContent> = {
+  key: "footer",
+  label: "Footer",
+  fields: [
+    { key: "brandTitle", label: "Brand title", type: "string" },
+    { key: "brandBody", label: "Brand body", type: "text" },
+    { key: "stubNote", label: "Stub note", type: "text" },
+    { key: "featuresTitle", label: "Features column title", type: "string" },
+    {
+      key: "featureLinks",
+      label: "Feature links (Label | URL or text only)",
+      type: "stringList",
+      placeholder: "3D Drill Visualization | /features/drill-visualization",
+    },
+    { key: "useCasesTitle", label: "Use cases column title", type: "string" },
+    {
+      key: "useCaseLinks",
+      label: "Use-case links (Label | URL or text only)",
+      type: "stringList",
+      placeholder: "Mining Investors | /use-cases/mining-investors",
+    },
+    { key: "resourcesTitle", label: "Resources column title", type: "string" },
+    {
+      key: "resourceLinks",
+      label: "Resource links (Label | URL or text only)",
+      type: "stringList",
+      placeholder: "Blog Stub",
+    },
+    { key: "bottomLeft", label: "Bottom line left", type: "string" },
+    { key: "bottomMiddle", label: "Bottom line middle", type: "string" },
+    { key: "bottomRight", label: "Bottom line right", type: "string" },
+  ],
+  defaultContent: {
+    brandTitle: "Canetoad",
+    brandBody: "Template set for conversion architecture review and copy iteration.",
+    stubNote: "Items marked as Stub are placeholders and intentionally disabled.",
+    featuresTitle: "Features",
+    featureLinks: [
+      "3D Drill Visualization | /features/drill-visualization",
+      "Armchair Prospecting | /features/tenement-tracking",
+      "Automated ASX Ingestion | /features/company-intelligence",
+      "Time Slider | /features/timeline-maker",
+      "Cross-Section and Polygon | /features/cross-section-polygon",
+      "Geophysical Magnetics | /features/geophysical-magnetics",
+    ],
+    useCasesTitle: "Use Cases",
+    useCaseLinks: [
+      "Mining Investors | /use-cases/mining-investors",
+      "Geologists | /use-cases/geologists",
+      "Fund Managers | /use-cases/fund-managers",
+      "Analysts | /use-cases/analysts",
+      "Compliance Teams | /use-cases/compliance-teams",
+    ],
+    resourcesTitle: "Resources",
+    resourceLinks: [
+      "Casefleet Use-Case Reference | https://www.casefleet.com/use-cases/family-law-case-management",
+      "Blog Stub",
+      "Case Studies Stub",
+      "Pricing Calculator Stub",
+      "Contact | mailto:hello@canetoad.ai",
+    ],
+    bottomLeft: "Made with purpose in Australia",
+    bottomMiddle: "Copyright 2026 Canetoad",
+    bottomRight: "Facts in the ground. Not stories in a PDF.",
+  },
+};
+
+export const drillVisualizationSections = [
+  heroSection,
+  truthCardsSection,
+  structuralProblemSection,
+  proofQuoteSection,
+  historyShiftSection,
+  resourcesSection,
+  finalCtaSection,
+  footerSection,
+] as const;
+
+export const drillVisualizationTemplate: TemplateDefinition<DrillVisualizationTemplateContent> = {
+  key: "drillVisualization",
+  label: "Drill Visualization",
+  sections: drillVisualizationSections,
+  defaultContent: {
+    _theme: drillDefaultTheme,
+    _sections: [
+      { id: "hero-1", type: "hero", data: heroSection.defaultContent },
+      { id: "truth-cards-1", type: "truthCards", data: truthCardsSection.defaultContent },
+      { id: "structural-problem-1", type: "structuralProblem", data: structuralProblemSection.defaultContent },
+      { id: "proof-quote-1", type: "proofQuote", data: proofQuoteSection.defaultContent },
+      { id: "history-shift-1", type: "historyShift", data: historyShiftSection.defaultContent },
+      { id: "resources-1", type: "resourcesAndObjections", data: resourcesSection.defaultContent },
+      { id: "final-cta-1", type: "finalCta", data: finalCtaSection.defaultContent },
+      { id: "footer-1", type: "footer", data: footerSection.defaultContent },
+    ],
+  },
+};
+
+function coerceStringValue(x: unknown, fallback: string) {
+  return typeof x === "string" && x.trim() ? x.trim() : fallback;
+}
+
+export function coerceDrillTheme(theme: unknown): DrillTheme {
+  const t = theme && typeof theme === "object" ? (theme as Record<string, unknown>) : {};
+  const preset = t.preset === "casefleet" ? "casefleet" : drillDefaultTheme.preset;
+  return {
+    preset,
+    fontFamily: coerceStringValue(t.fontFamily, drillDefaultTheme.fontFamily),
+    primaryColor: coerceStringValue(t.primaryColor, drillDefaultTheme.primaryColor),
+    primaryHoverColor: coerceStringValue(t.primaryHoverColor, drillDefaultTheme.primaryHoverColor),
+    primaryLightColor: coerceStringValue(t.primaryLightColor, drillDefaultTheme.primaryLightColor),
+    secondaryColor: coerceStringValue(t.secondaryColor, drillDefaultTheme.secondaryColor),
+    midnightColor: coerceStringValue(t.midnightColor, drillDefaultTheme.midnightColor),
+    orangeColor: coerceStringValue(t.orangeColor, drillDefaultTheme.orangeColor),
+    greenColor: coerceStringValue(t.greenColor, drillDefaultTheme.greenColor),
+    backgroundColor: coerceStringValue(t.backgroundColor, drillDefaultTheme.backgroundColor),
+    softBackgroundColor: coerceStringValue(t.softBackgroundColor, drillDefaultTheme.softBackgroundColor),
+    panelBackgroundColor: coerceStringValue(t.panelBackgroundColor, drillDefaultTheme.panelBackgroundColor),
+    borderColor: coerceStringValue(t.borderColor, drillDefaultTheme.borderColor),
+    textColor: coerceStringValue(t.textColor, drillDefaultTheme.textColor),
+    textMutedColor: coerceStringValue(t.textMutedColor, drillDefaultTheme.textMutedColor),
+    textSoftColor: coerceStringValue(t.textSoftColor, drillDefaultTheme.textSoftColor),
+    radiusSm: coerceStringValue(t.radiusSm, drillDefaultTheme.radiusSm),
+    radiusMd: coerceStringValue(t.radiusMd, drillDefaultTheme.radiusMd),
+    radiusLg: coerceStringValue(t.radiusLg, drillDefaultTheme.radiusLg),
+    shadowSm: coerceStringValue(t.shadowSm, drillDefaultTheme.shadowSm),
+    shadowMd: coerceStringValue(t.shadowMd, drillDefaultTheme.shadowMd),
+    sectionPadding: coerceStringValue(t.sectionPadding, drillDefaultTheme.sectionPadding),
+    heroGradientStart: coerceStringValue(t.heroGradientStart, drillDefaultTheme.heroGradientStart),
+    heroGradientEnd: coerceStringValue(t.heroGradientEnd, drillDefaultTheme.heroGradientEnd),
+    ctaGradientStart: coerceStringValue(t.ctaGradientStart, drillDefaultTheme.ctaGradientStart),
+    ctaGradientEnd: coerceStringValue(t.ctaGradientEnd, drillDefaultTheme.ctaGradientEnd),
+  };
+}
+
+function toHref(value: string, fallback = "/") {
+  const href = value.trim();
+  return href || fallback;
+}
+
+function isExternalHref(href: string) {
+  return !href.startsWith("/") && !href.startsWith("#");
+}
+
+function splitLinkLine(line: string): { label: string; href?: string } {
+  const raw = line.trim();
+  if (!raw) return { label: "" };
+  const parts = raw.split("|").map((p) => p.trim());
+  if (parts.length >= 2 && parts[0] && parts[1]) {
+    return { label: parts[0], href: parts[1] };
+  }
+  return { label: raw };
+}
+
+function LinkMaybe({ label, href }: { label: string; href?: string }) {
+  if (!label) return null;
+  const isStub = !href && /stub/i.test(label);
+  if (!href) {
+    return <span className={isStub ? "drill-stub-link" : "drill-muted-link"}>{label}</span>;
+  }
+  if (isExternalHref(href)) {
+    return (
+      <a className="drill-link" href={href} target="_blank" rel="noreferrer">
+        {label}
+      </a>
+    );
+  }
+  return (
+    <Link className="drill-link" href={href}>
+      {label}
+    </Link>
+  );
+}
+
+function themeVars(theme: DrillTheme) {
+  return {
+    "--drill-font-family": theme.fontFamily,
+    "--drill-color-primary": theme.primaryColor,
+    "--drill-color-primary-hover": theme.primaryHoverColor,
+    "--drill-color-primary-light": theme.primaryLightColor,
+    "--drill-color-secondary": theme.secondaryColor,
+    "--drill-color-midnight": theme.midnightColor,
+    "--drill-color-orange": theme.orangeColor,
+    "--drill-color-green": theme.greenColor,
+    "--drill-color-bg": theme.backgroundColor,
+    "--drill-color-bg-soft": theme.softBackgroundColor,
+    "--drill-color-bg-panel": theme.panelBackgroundColor,
+    "--drill-color-border": theme.borderColor,
+    "--drill-color-text": theme.textColor,
+    "--drill-color-text-muted": theme.textMutedColor,
+    "--drill-color-text-soft": theme.textSoftColor,
+    "--drill-radius-sm": theme.radiusSm,
+    "--drill-radius-md": theme.radiusMd,
+    "--drill-radius-lg": theme.radiusLg,
+    "--drill-shadow-sm": theme.shadowSm,
+    "--drill-shadow-md": theme.shadowMd,
+    "--drill-section-padding": theme.sectionPadding,
+    "--drill-hero-gradient-start": theme.heroGradientStart,
+    "--drill-hero-gradient-end": theme.heroGradientEnd,
+    "--drill-cta-gradient-start": theme.ctaGradientStart,
+    "--drill-cta-gradient-end": theme.ctaGradientEnd,
+  } as React.CSSProperties;
+}
+
+export function DrillVisualizationTemplate({
+  content,
+  preview = false,
+}: {
+  content: DrillVisualizationTemplateContent;
+  preview?: boolean;
+}) {
+  const theme = coerceDrillTheme(content._theme);
+  const sections = content._sections ?? [];
+
+  return (
+    <div className={`drill-shell drill-theme-${theme.preset}`} style={themeVars(theme)}>
+      {preview ? (
+        <div className="drill-notice-bar">
+          <div className="drill-container">
+            <strong>Preview Mode:</strong> Editing in CMS with live design token simulation.
+          </div>
+        </div>
+      ) : null}
+      <main>
+        {sections.map((s) => {
+            if (s.type === "hero") return <HeroSection key={s.id} content={s.data} />;
+            if (s.type === "truthCards") return <TruthCardsSection key={s.id} content={s.data} />;
+            if (s.type === "structuralProblem") return <StructuralSection key={s.id} content={s.data} />;
+            if (s.type === "proofQuote") return <ProofQuoteSection key={s.id} content={s.data} />;
+            if (s.type === "historyShift") return <HistoryShiftSection key={s.id} content={s.data} />;
+            if (s.type === "resourcesAndObjections") return <ResourcesSection key={s.id} content={s.data} />;
+            if (s.type === "finalCta") return <FinalCtaSection key={s.id} content={s.data} />;
+            return <FooterSection key={s.id} content={s.data} />;
+          })}
+      </main>
+    </div>
+  );
+}
+
+function HeroSection({ content }: { content: DrillHeroContent }) {
+  const quickLinks = [
+    { text: content.quickLink1Text, href: content.quickLink1Href },
+    { text: content.quickLink2Text, href: content.quickLink2Href },
+    { text: content.quickLink3Text, href: content.quickLink3Href },
+  ].filter((x) => x.text.trim());
+
+  return (
+    <section className="drill-hero">
+      <div className="drill-container drill-hero-grid">
+        <div className="drill-hero-copy">
+          <span className="drill-kicker">{content.kicker}</span>
+          <h1>{content.headline}</h1>
+          <p>{content.blurb}</p>
+          <div className="drill-btn-group">
+            <Link
+              href={toHref(content.primaryCtaHref)}
+              className="drill-btn drill-btn-primary"
+            >
+              {content.primaryCtaText}
+            </Link>
+            <Link
+              href={toHref(content.secondaryCtaHref)}
+              className="drill-btn drill-btn-outline"
+            >
+              {content.secondaryCtaText}
+            </Link>
+          </div>
+          {quickLinks.length > 0 ? (
+            <div className="drill-page-links">
+              {quickLinks.map((q, idx) => (
+                <Link key={`${q.href}-${idx}`} href={toHref(q.href)}>
+                  {q.text}
+                </Link>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="drill-hero-visual">
+          <div className="drill-screen">
+            <div className="drill-screen-stack">
+            {content.visualMainImageUrl.trim() ? (
+              // eslint-disable-next-line @next/next/no-img-element
+                <img src={content.visualMainImageUrl.trim()} alt="" className="drill-screen-main-image" />
+            ) : (
+                <div className="drill-screen-placeholder">Main image</div>
+            )}
+
+            {content.visualFloatImageUrl.trim() ? (
+                <div className="drill-screen-float-card">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={content.visualFloatImageUrl.trim()} alt="" />
+              </div>
+            ) : null}
+            </div>
+            <div className="drill-screen-label">{content.visualCaption}</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function TruthCardsSection({ content }: { content: DrillTruthCardsContent }) {
+  const cards = [
+    { title: content.card1Title, body: content.card1Body },
+    { title: content.card2Title, body: content.card2Body },
+    { title: content.card3Title, body: content.card3Body },
+  ];
+
+  return (
+    <section className="drill-section drill-section-alt">
+      <div className="drill-container">
+        <div className="drill-section-head">
+          <h2>{content.heading}</h2>
+          <p>{content.subheading}</p>
+        </div>
+        <div className="drill-grid drill-grid-3">
+        {cards.map((card, idx) => (
+            <article key={idx} className="drill-card">
+              <h3>{card.title}</h3>
+              <p>{card.body}</p>
+          </article>
+        ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function StructuralSection({ content }: { content: DrillStructuralContent }) {
+  const links = [
+    { text: content.rightLink1Text, href: content.rightLink1Href },
+    { text: content.rightLink2Text, href: content.rightLink2Href },
+    { text: content.rightLink3Text, href: content.rightLink3Href },
+  ].filter((x) => x.text.trim());
+
+  return (
+    <section className="drill-section">
+      <div className="drill-container drill-feature-row">
+        <article className="drill-feature-panel">
+          <span className="drill-badge">{content.badge}</span>
+          <h2>{content.leftTitle}</h2>
+          <p>{content.leftBody}</p>
+          <ul className="drill-feature-list">
+          {(content.leftBullets ?? []).map((item, idx) => (
+            <li key={`${item}-${idx}`}>{item}</li>
+          ))}
+        </ul>
+      </article>
+
+        <article className="drill-feature-panel">
+          <h2>{content.rightTitle}</h2>
+          <p>{content.rightBody}</p>
+        {links.length > 0 ? (
+            <div className="drill-page-links">
+            {links.map((item, idx) => (
+                <Link key={`${item.href}-${idx}`} href={toHref(item.href)}>
+                {item.text}
+              </Link>
+            ))}
+          </div>
+        ) : null}
+      </article>
+      </div>
+    </section>
+  );
+}
+
+function ProofQuoteSection({ content }: { content: DrillProofContent }) {
+  const outcomes = [
+    { title: content.outcome1Title, body: content.outcome1Body },
+    { title: content.outcome2Title, body: content.outcome2Body },
+  ];
+
+  return (
+    <section className="drill-section drill-section-alt">
+      <div className="drill-container drill-feature-row drill-feature-row-reverse">
+        <article className="drill-feature-panel">
+          <span className="drill-badge">{content.badge}</span>
+          <h2>{content.title}</h2>
+          <p>{content.body}</p>
+          <div className="drill-grid drill-grid-2">
+          {outcomes.map((o, idx) => (
+              <div key={idx} className="drill-step-card">
+                <div className="drill-step-num">Outcome {idx + 1}</div>
+                <h3>{o.title}</h3>
+                <p>{o.body}</p>
+            </div>
+          ))}
+        </div>
+      </article>
+
+        <aside className="drill-pull-quote">
+          <div className="drill-quote-icon">&quot;</div>
+          <p>{content.quote}</p>
+          <div className="drill-quote-attribution">{content.quoteAttribution}</div>
+        </aside>
+      </div>
+    </section>
+  );
+}
+
+function HistoryShiftSection({ content }: { content: DrillHistoryContent }) {
+  return (
+    <section className="drill-section">
+      <div className="drill-container drill-feature-row">
+        <article className="drill-feature-panel">
+          <span className="drill-badge">{content.leftBadge}</span>
+          <h2>{content.leftTitle}</h2>
+          <p>{content.leftBody}</p>
+          <ul className="drill-feature-list">
+          {(content.leftBullets ?? []).map((item, idx) => (
+            <li key={`${item}-${idx}`}>{item}</li>
+          ))}
+        </ul>
+      </article>
+
+        <article className="drill-feature-panel">
+          <span className="drill-badge">{content.rightBadge}</span>
+          <h2>{content.rightTitle}</h2>
+          <p>{content.rightBody}</p>
+        <Link
+          href={toHref(content.rightCtaHref)}
+            className="drill-btn drill-btn-outline"
+        >
+          {content.rightCtaText}
+        </Link>
+      </article>
+      </div>
+    </section>
+  );
+}
+
+function ResourcesSection({ content }: { content: DrillResourcesContent }) {
+  const resourceCards = [
+    { title: content.resource1Title, body: content.resource1Body },
+    { title: content.resource2Title, body: content.resource2Body },
+    { title: content.resource3Title, body: content.resource3Body },
+  ];
+  const objectionCards = [
+    { title: content.objection1Title, body: content.objection1Body },
+    { title: content.objection2Title, body: content.objection2Body },
+  ];
+
+  return (
+    <section className="drill-section drill-section-alt">
+      <div className="drill-container">
+        <div className="drill-section-head">
+          <h2>{content.heading}</h2>
+          <p>{content.subheading}</p>
+        </div>
+        <div className="drill-grid drill-grid-3">
+        {resourceCards.map((card, idx) => (
+            <article key={idx} className="drill-card">
+              <h3>{card.title}</h3>
+              <p>{card.body}</p>
+          </article>
+        ))}
+      </div>
+
+        <div className="drill-grid drill-grid-2 drill-grid-top-gap">
+        {objectionCards.map((card, idx) => (
+            <article key={idx} className="drill-card">
+              <h3>{card.title}</h3>
+              <p>{card.body}</p>
+          </article>
+        ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function FinalCtaSection({ content }: { content: DrillCtaContent }) {
+  return (
+    <section className="drill-cta-section">
+      <div className="drill-container">
+        <h2>{content.heading}</h2>
+        <p>{content.body}</p>
+        <Link href={toHref(content.buttonHref)} className="drill-btn drill-btn-primary">
+          {content.buttonText}
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function FooterSection({ content }: { content: DrillFooterContent }) {
+  const featureLinks = (content.featureLinks ?? []).map(splitLinkLine).filter((x) => x.label);
+  const useCaseLinks = (content.useCaseLinks ?? []).map(splitLinkLine).filter((x) => x.label);
+  const resourceLinks = (content.resourceLinks ?? []).map(splitLinkLine).filter((x) => x.label);
+
+  return (
+    <footer className="drill-footer">
+      <div className="drill-container">
+        <div className="drill-footer-grid">
+          <div>
+            <h4>{content.brandTitle}</h4>
+            <p>{content.brandBody}</p>
+            <p className="drill-stub-note">{content.stubNote}</p>
+        </div>
+
+        <div>
+            <h4>{content.featuresTitle}</h4>
+            <ul className="drill-footer-links">
+            {featureLinks.map((item, idx) => (
+                <li key={idx}>
+                  <LinkMaybe label={item.label} href={item.href} />
+                </li>
+            ))}
+            </ul>
+        </div>
+
+        <div>
+            <h4>{content.useCasesTitle}</h4>
+            <ul className="drill-footer-links">
+            {useCaseLinks.map((item, idx) => (
+                <li key={idx}>
+                  <LinkMaybe label={item.label} href={item.href} />
+                </li>
+            ))}
+            </ul>
+        </div>
+
+        <div>
+            <h4>{content.resourcesTitle}</h4>
+            <ul className="drill-footer-links">
+            {resourceLinks.map((item, idx) => (
+                <li key={idx}>
+                  <LinkMaybe label={item.label} href={item.href} />
+                </li>
+            ))}
+            </ul>
+          </div>
+        </div>
+
+        <div className="drill-footer-bottom">
+          <span>{content.bottomLeft}</span>
+          <span>{content.bottomMiddle}</span>
+          <span>{content.bottomRight}</span>
+        </div>
+      </div>
+    </footer>
+  );
+}

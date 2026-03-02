@@ -120,7 +120,7 @@ function CmsHomeWithConvex() {
     setError(null);
     setIsCreating(true);
     try {
-      const content = template === "home" ? templates.home.defaultContent : {};
+      const content = template === "basic" ? {} : templates[template].defaultContent;
       const id = await create({
         sessionToken,
         title,
@@ -234,9 +234,11 @@ function CmsHomeWithConvex() {
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-3">
-                  
-                <Link className="text-sm font-medium underline" href="/">
+                  <Link className="text-sm font-medium underline" href="/">
                     Home
+                  </Link>
+                  <Link className="text-sm font-medium underline" href="/cms/import">
+                    Import
                   </Link>
                   <Link className="text-sm font-medium underline" href="/cms/users">
                     Users
@@ -552,7 +554,11 @@ function CmsHomeWithConvex() {
                 className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
               >
                 <option value="basic">{getTemplateLabel("basic")}</option>
-                <option value="home">{getTemplateLabel("home")}</option>
+                {Object.keys(templates).map((key) => (
+                  <option key={key} value={key}>
+                    {getTemplateLabel(key as TemplateKey)}
+                  </option>
+                ))}
               </select>
             </label>
 

@@ -1,8 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { HomeTemplate } from "@/lib/templates/home";
-import { coerceHomeContent } from "@/lib/templates";
+import { isTemplateKey, RenderTemplate, type TemplateKey } from "@/lib/templates";
 
 type PreviewState = {
   template?: string;
@@ -32,29 +31,25 @@ export default function CmsPreviewPage() {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  const isHome = state.template === "home";
+  const rawTemplate = typeof state.template === "string" ? state.template : "";
+  const template: TemplateKey | undefined =
+    rawTemplate === "basic" ? "basic" : isTemplateKey(rawTemplate) ? rawTemplate : undefined;
+  const fallback = (
+    <div className="min-h-screen bg-zinc-50 px-6 py-16 font-sans text-zinc-900">
+      <div className="mx-auto w-full max-w-3xl">
+        <div className="text-xs text-zinc-600">Preview</div>
+        <h1 className="mt-2 text-2xl font-semibold tracking-tight">{state.title || "Untitled"}</h1>
+        <div className="mt-2 text-sm text-zinc-600">/{state.slug || ""}</div>
+        <pre className="mt-8 whitespace-pre-wrap rounded-2xl border border-zinc-200 bg-white p-4 text-sm leading-6">
+          {state.body || " "}
+        </pre>
+      </div>
+    </div>
+  );
 
   return (
     <div className="min-h-screen">
-      {isHome ? (
-        <HomeTemplate content={coerceHomeContent(state.content)} preview />
-      ) : (
-        <div className="min-h-screen bg-zinc-50 px-6 py-16 font-sans text-zinc-900">
-          <div className="mx-auto w-full max-w-3xl">
-            <div className="text-xs text-zinc-600">Preview</div>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-              {state.title || "Untitled"}
-            </h1>
-            <div className="mt-2 text-sm text-zinc-600">
-              /{state.slug || ""}
-            </div>
-            <pre className="mt-8 whitespace-pre-wrap rounded-2xl border border-zinc-200 bg-white p-4 text-sm leading-6">
-              {state.body || " "}
-            </pre>
-          </div>
-        </div>
-      )}
+      <RenderTemplate template={template} content={state.content} fallback={fallback} preview />
     </div>
   );
 }
-

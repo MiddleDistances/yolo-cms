@@ -7,7 +7,12 @@ import { useMutation, useQuery } from "convex/react";
 import { anyApi } from "convex/server";
 import { GripVertical, Trash2 } from "lucide-react";
 import type { PageDoc } from "@/lib/cmsTypes";
-import { coerceHomeContent, getTemplateLabel, type TemplateKey, templates } from "@/lib/templates";
+import { coerceTemplateContent, getTemplateLabel, type TemplateKey, templates } from "@/lib/templates";
+import {
+  coerceDrillTheme,
+  drillDefaultTheme,
+  type DrillTheme,
+} from "@/lib/templates/drillVisualization";
 import type { TemplateField, TemplateSectionDefinition } from "@/lib/templates/types";
 import { clearCmsSessionToken, readCmsSessionToken } from "@/lib/cmsSession";
 import { bumpCmsPreviewReload } from "@/lib/cmsPreviewReload";
@@ -17,6 +22,33 @@ import { MediaLibraryModal } from "@/components/MediaLibraryModal";
 const api = anyApi;
 
 type PageDocWithTemplate = PageDoc & { template?: string; content?: unknown };
+
+type DrillThemeField = {
+  key: keyof DrillTheme;
+  label: string;
+  placeholder?: string;
+};
+
+const DRILL_THEME_FIELDS: readonly DrillThemeField[] = [
+  { key: "preset", label: "Preset" },
+  { key: "fontFamily", label: "Font family" },
+  { key: "primaryColor", label: "Primary color", placeholder: "#4f48e4" },
+  { key: "primaryHoverColor", label: "Primary hover", placeholder: "#362de1" },
+  { key: "secondaryColor", label: "Secondary color", placeholder: "#6962e8" },
+  { key: "midnightColor", label: "Midnight", placeholder: "#010816" },
+  { key: "backgroundColor", label: "Background", placeholder: "#ffffff" },
+  { key: "softBackgroundColor", label: "Soft background", placeholder: "#f7f8ff" },
+  { key: "borderColor", label: "Border color", placeholder: "#dde1fb" },
+  { key: "textColor", label: "Text color", placeholder: "#111827" },
+  { key: "textMutedColor", label: "Muted text", placeholder: "#5b6474" },
+  { key: "radiusMd", label: "Radius medium", placeholder: "14px" },
+  { key: "radiusLg", label: "Radius large", placeholder: "22px" },
+  { key: "sectionPadding", label: "Section padding", placeholder: "72px" },
+  { key: "heroGradientStart", label: "Hero gradient start", placeholder: "rgba(128, 202, 255, 0.15)" },
+  { key: "heroGradientEnd", label: "Hero gradient end", placeholder: "#ffffff" },
+  { key: "ctaGradientStart", label: "CTA gradient start", placeholder: "#ff80b5" },
+  { key: "ctaGradientEnd", label: "CTA gradient end", placeholder: "#9089fc" },
+];
 
 export default function CmsEditPage() {
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -97,11 +129,7 @@ function CmsEditWithConvex({ id }: { id: string }) {
     setBody(page.body);
     const t = ((page.template as TemplateKey | undefined) ?? "basic") as TemplateKey;
     setTemplate(t);
-    if (t === "home") {
-      setContent(coerceHomeContent(page.content));
-    } else {
-      setContent((page.content as Record<string, unknown> | undefined) ?? {});
-    }
+    setContent(coerceTemplateContent(t, page.content));
 
     // Everything should be collapsed by default.
     setOpenSections({});
@@ -150,7 +178,7 @@ function CmsEditWithConvex({ id }: { id: string }) {
         const sectionId = typeof payload?.sectionId === "string" ? payload.sectionId : "";
         const fieldKey = typeof payload?.fieldKey === "string" ? payload.fieldKey : "";
         if (!sectionId || !fieldKey) return;
-        if (template !== "home") return;
+        if (template === "basic") return;
 
         // Close everything else, open the matching path.
         setOpenSections({ [sectionId]: true });
@@ -177,7 +205,7 @@ function CmsEditWithConvex({ id }: { id: string }) {
     setError(null);
     setIsSaving(true);
     try {
-      const nextContent = template === "home" ? content : {};
+      const nextContent = template === "basic" ? {} : content;
       await update({ sessionToken, id, title, slug, published, body, template, content: nextContent });
       bumpCmsPreviewReload();
     } catch (err) {
@@ -187,30 +215,52 @@ function CmsEditWithConvex({ id }: { id: string }) {
     }
   }
 
-  type HomeSection = TemplateSectionDefinition<Record<string, unknown>>;
-  type HomeSectionInstance = {
+  type SectionDefinition = TemplateSectionDefinition<Record<string, unknown>>;
+  type SectionInstance = {
     id: string;
     type: string;
     data: Record<string, unknown>;
   };
 
-  const homeSectionDefs = React.useMemo(() => {
-    const raw = templates.home.sections ?? [];
-    return raw as readonly HomeSection[];
-  }, []);
+  const sectionDefs = React.useMemo(() => {
+    if (template === "basic") return [] as readonly SectionDefinition[];
+    const raw = templates[template].sections ?? [];
+    return raw as readonly SectionDefinition[];
+  }, [template]);
+
   const defsByType = React.useMemo(() => {
-    const m = new Map<string, HomeSection>();
-    for (const s of homeSectionDefs) m.set(s.key, s);
+    const m = new Map<string, SectionDefinition>();
+    for (const s of sectionDefs) m.set(s.key, s);
     return m;
-  }, [homeSectionDefs]);
+  }, [sectionDefs]);
 
   const sectionInstances = React.useMemo(() => {
     const raw = content && typeof content === "object" ? (content as Record<string, unknown>)._sections : undefined;
-    return Array.isArray(raw) ? (raw as HomeSectionInstance[]) : [];
+    return Array.isArray(raw) ? (raw as SectionInstance[]) : [];
   }, [content]);
 
-  function setSectionInstances(next: HomeSectionInstance[]) {
+  const drillTheme = React.useMemo(() => {
+    if (template !== "drillVisualization") return null;
+    const raw =
+      content && typeof content === "object"
+        ? (content as Record<string, unknown>)._theme
+        : drillDefaultTheme;
+    return coerceDrillTheme(raw);
+  }, [template, content]);
+
+  function setSectionInstances(next: SectionInstance[]) {
     setContent((prev) => ({ ...(prev ?? {}), _sections: next }));
+  }
+
+  function setDrillThemeField(key: keyof DrillTheme, value: string) {
+    setContent((prev) => {
+      const prevRecord = prev && typeof prev === "object" ? (prev as Record<string, unknown>) : {};
+      const mergedTheme = coerceDrillTheme({
+        ...(prevRecord._theme as Record<string, unknown> | undefined),
+        [key]: value,
+      });
+      return { ...prevRecord, _theme: mergedTheme };
+    });
   }
 
   function newInstanceId(type: string) {
@@ -221,10 +271,10 @@ function CmsEditWithConvex({ id }: { id: string }) {
   function addSection(type: string) {
     const def = defsByType.get(type);
     if (!def) return;
-    const inst: HomeSectionInstance = {
+    const inst: SectionInstance = {
       id: newInstanceId(type),
       type,
-      data: def.defaultContent,
+      data: { ...(def.defaultContent as Record<string, unknown>) },
     };
     setSectionInstances([...(sectionInstances ?? []), inst]);
   }
@@ -285,7 +335,7 @@ function CmsEditWithConvex({ id }: { id: string }) {
 
       const finalized = (await finalizeImageUpload({
         sessionToken,
-        storageId: storageId as any,
+        storageId,
         originalFilename: file.name,
         contentType: file.type,
         size: file.size,
@@ -400,16 +450,20 @@ function CmsEditWithConvex({ id }: { id: string }) {
                 onChange={(e) => {
                   const next = e.target.value as TemplateKey;
                   setTemplate(next);
-                  if (next === "home") {
-                    setContent(coerceHomeContent(content));
-                  } else {
+                  if (next === "basic") {
                     setContent({});
+                  } else {
+                    setContent(coerceTemplateContent(next, content));
                   }
                 }}
                 className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
               >
                 <option value="basic">{getTemplateLabel("basic")}</option>
-                <option value="home">{getTemplateLabel("home")}</option>
+                {Object.keys(templates).map((key) => (
+                  <option key={key} value={key}>
+                    {getTemplateLabel(key as TemplateKey)}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
@@ -452,19 +506,19 @@ function CmsEditWithConvex({ id }: { id: string }) {
             <div className="mt-3 text-sm text-red-600 dark:text-red-400">{error}</div>
           ) : null}
 
-          {template === "home" ? (
+          {template !== "basic" ? (
             <div className="mt-6">
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <div className="text-sm font-semibold">Home template content</div>
+                  <div className="text-sm font-semibold">{getTemplateLabel(template)} content</div>
                   <div className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
-                    These fields come from <span className="font-mono">src/lib/templates/home.tsx</span>.
+                    Structured fields defined by this template.
                   </div>
                 </div>
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-2">
-                {homeSectionDefs.map((d) => (
+                {sectionDefs.map((d) => (
                   <button
                     key={d.key}
                     type="button"
@@ -475,6 +529,38 @@ function CmsEditWithConvex({ id }: { id: string }) {
                   </button>
                 ))}
               </div>
+
+              {template === "drillVisualization" && drillTheme ? (
+                <div className="mt-6 rounded-2xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-black">
+                  <div className="text-sm font-semibold">Design simulation</div>
+                  <div className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
+                    CaseFLEET visual tokens. Changes are reflected in live preview and persisted with page content.
+                  </div>
+                  <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {DRILL_THEME_FIELDS.map((f) => (
+                      <label key={f.key} className="flex flex-col gap-1">
+                        <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">{f.label}</span>
+                        {f.key === "preset" ? (
+                          <select
+                            value={drillTheme.preset}
+                            onChange={(e) => setDrillThemeField("preset", e.target.value)}
+                            className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                          >
+                            <option value="casefleet">CaseFLEET</option>
+                          </select>
+                        ) : (
+                          <input
+                            value={String(drillTheme[f.key] ?? "")}
+                            onChange={(e) => setDrillThemeField(f.key, e.target.value)}
+                            placeholder={f.placeholder}
+                            className="h-10 rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                          />
+                        )}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
 
               <div className="mt-4 flex flex-col gap-6">
                 {sectionInstances.map((inst) => {
@@ -513,7 +599,7 @@ function CmsEditWithConvex({ id }: { id: string }) {
                         const currentIds = (sectionInstances ?? []).map((s) => s.id);
                         const nextIds = reorderIds(currentIds, from, to);
                         const byId = new Map((sectionInstances ?? []).map((s) => [s.id, s]));
-                        setSectionInstances(nextIds.map((id) => byId.get(id)).filter(Boolean) as HomeSectionInstance[]);
+                        setSectionInstances(nextIds.map((id) => byId.get(id)).filter(Boolean) as SectionInstance[]);
                         setDraggingSectionId(null);
                       }}
                     >

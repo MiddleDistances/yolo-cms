@@ -5,15 +5,24 @@ import {
   homeSections,
   homeTemplate,
   type HomeSectionInstance,
-  type HomeSectionType,
   type HomeTemplateContent,
 } from "./home";
+import {
+  coerceDrillTheme,
+  drillVisualizationSections,
+  drillVisualizationTemplate,
+  DrillVisualizationTemplate,
+  type DrillSectionInstance,
+  type DrillVisualizationTemplateContent,
+} from "./drillVisualization";
 import { mergeWithDefaults } from "./types";
 
 export { homeSections };
+export { drillVisualizationSections };
 
 export const templates = {
   home: homeTemplate,
+  drillVisualization: drillVisualizationTemplate,
 } as const;
 
 export type TemplateKey = keyof typeof templates | "basic";
@@ -202,18 +211,112 @@ export function coerceHomeContent(content: unknown): HomeTemplateContent {
   return defaults;
 }
 
+export function coerceDrillVisualizationContent(content: unknown): DrillVisualizationTemplateContent {
+  const defaults = drillVisualizationTemplate.defaultContent;
+  const allowedTypes = new Set<string>(drillVisualizationSections.map((s) => s.key));
+  const defsByType = new Map<string, (typeof drillVisualizationSections)[number]>();
+  for (const def of drillVisualizationSections) defsByType.set(def.key, def);
+
+  function newId(type: string, idx: number) {
+    return `${type}-${idx + 1}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function coerceStringList(x: unknown, fallback: string[]) {
+    if (!Array.isArray(x)) return fallback;
+    return x.filter((v): v is string => typeof v === "string").map((s) => s.trim()).filter(Boolean);
+  }
+
+  function coerceInstance(inst: any, idx: number): DrillSectionInstance | null {
+    const type = typeof inst?.type === "string" ? inst.type : "";
+    if (!allowedTypes.has(type)) return null;
+    const def = defsByType.get(type);
+    if (!def) return null;
+    const id = typeof inst?.id === "string" && inst.id.trim() ? inst.id : newId(type, idx);
+    const incoming = inst?.data;
+    const merged = mergeWithDefaults(def.defaultContent as any, incoming) as any;
+
+    if (type === "structuralProblem") {
+      return {
+        id,
+        type,
+        data: {
+          ...merged,
+          leftBullets: coerceStringList(merged.leftBullets, (def.defaultContent as any).leftBullets),
+        },
+      } as DrillSectionInstance;
+    }
+
+    if (type === "historyShift") {
+      return {
+        id,
+        type,
+        data: {
+          ...merged,
+          leftBullets: coerceStringList(merged.leftBullets, (def.defaultContent as any).leftBullets),
+        },
+      } as DrillSectionInstance;
+    }
+
+    if (type === "footer") {
+      return {
+        id,
+        type,
+        data: {
+          ...merged,
+          featureLinks: coerceStringList(merged.featureLinks, (def.defaultContent as any).featureLinks),
+          useCaseLinks: coerceStringList(merged.useCaseLinks, (def.defaultContent as any).useCaseLinks),
+          resourceLinks: coerceStringList(merged.resourceLinks, (def.defaultContent as any).resourceLinks),
+        },
+      } as DrillSectionInstance;
+    }
+
+    return { id, type, data: merged } as DrillSectionInstance;
+  }
+
+  const obj = content && typeof content === "object" ? (content as Record<string, unknown>) : {};
+
+  if (Array.isArray((obj as any)._sections)) {
+    const incoming = (obj as any)._sections as any[];
+    const coerced = incoming
+      .map((x, i) => coerceInstance(x, i))
+      .filter(Boolean) as DrillSectionInstance[];
+    return {
+      _sections: coerced.length ? coerced : defaults._sections,
+      _theme: coerceDrillTheme((obj as any)._theme),
+    };
+  }
+
+  return { ...defaults, _theme: coerceDrillTheme((obj as any)._theme) };
+}
+
+export function coerceTemplateContent(
+  template: TemplateKey,
+  content: unknown,
+): Record<string, unknown> {
+  if (template === "basic") return {};
+  if (template === "home") return coerceHomeContent(content) as unknown as Record<string, unknown>;
+  if (template === "drillVisualization") {
+    return coerceDrillVisualizationContent(content) as unknown as Record<string, unknown>;
+  }
+  return {};
+}
+
 export function RenderTemplate({
   template,
   content,
   fallback,
+  preview = false,
 }: {
   template: TemplateKey | undefined;
   content: unknown;
   fallback: ReactNode;
+  preview?: boolean;
 }) {
   if (template === "home") {
-    return <HomeTemplate content={coerceHomeContent(content)} />;
+    return <HomeTemplate content={coerceHomeContent(content)} preview={preview} />;
+  }
+  if (template === "drillVisualization") {
+    return <DrillVisualizationTemplate content={coerceDrillVisualizationContent(content)} preview={preview} />;
   }
   return <>{fallback}</>;
 }
-

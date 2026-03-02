@@ -13,7 +13,7 @@ Introducing YOLO CMS, the CMS that just does shit you tell it to without guardra
 
 ```bash
 npm i
-npm run dev:convex
+npm run convex:dev
 ```
 
 Then ctrl+c.
@@ -24,7 +24,9 @@ Then ctrl+c.
 npm run dev
 ```
 
-3. Go to `localhost:3000` and create an account.
+3. Go to `localhost:4317` and create an account.
+   - To run another local instance, override the port:
+   - `PORT=4421 npm run dev:frontend`
 
 4. Start vibe-coding your templates+navbar using prompts, then give the CMS to your team/client to edit the content.
 

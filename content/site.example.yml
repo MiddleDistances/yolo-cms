@@ -1,0 +1,44 @@
+version: 1
+mode: create # create | upsert
+
+pages:
+  - slug: home
+    title: Home
+    published: true
+    template: home
+    body: |
+      <p>Welcome to YOLO CMS.</p>
+    content:
+      _sections:
+        - id: hero-1
+          type: hero
+          data:
+            kicker: New
+            headline: Ship fast. Edit later.
+            subheadline: This home page was imported from YAML.
+            imageUrl: asset:yolo-1.png
+            primaryCtaText: Open CMS
+            primaryCtaHref: /cms
+            secondaryCtaText: View pages
+            secondaryCtaHref: /
+
+  - slug: about
+    title: About
+    published: true
+    template: basic
+    body: |
+      <h1>About</h1>
+      <p>This page was imported in bulk.</p>
+
+navbar:
+  key: main
+  template: nav
+  items:
+    - type: page
+      slug: home
+    - type: page
+      slug: about
+    - type: link
+      label: CMS
+      url: /cms
+

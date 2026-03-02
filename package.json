@@ -4,11 +4,12 @@
   "private": true,
   "scripts": {
     "dev": "npm-run-all --parallel dev:frontend dev:backend",
-    "dev:frontend": "next dev --webpack",
+    "dev:frontend": "next dev --webpack --port ${PORT:-4317}",
     "dev:backend": "convex dev",
     "build": "next build --webpack",
-    "start": "next start",
+    "start": "next start --port ${PORT:-4317}",
     "lint": "eslint",
+    "import:site": "node scripts/import-site.cjs",
     "convex:dev": "convex dev",
     "convex:codegen": "convex codegen",
     "convex:deploy": "convex deploy"
@@ -18,7 +19,8 @@
     "lucide-react": "^0.511.0",
     "next": "16.1.2",
     "react": "19.2.3",
-    "react-dom": "19.2.3"
+    "react-dom": "19.2.3",
+    "yaml": "^2.8.2"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

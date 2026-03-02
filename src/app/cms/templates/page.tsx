@@ -60,7 +60,7 @@ export default function CmsTemplatesPage() {
   const create = useMutation(api.pages.create);
   const logout = useMutation(api.auth.logout);
 
-  const [selectedTemplate, setSelectedTemplate] = React.useState<TemplateKey>("home");
+  const [selectedTemplate, setSelectedTemplate] = React.useState<TemplateKey>("drillVisualization");
 
   const iframeRef = React.useRef<HTMLIFrameElement | null>(null);
   const [isPreviewReady, setIsPreviewReady] = React.useState(false);
@@ -86,21 +86,20 @@ export default function CmsTemplatesPage() {
   const sendPreviewUpdate = React.useCallback((key: TemplateKey) => {
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
-    const payload: PreviewState =
-      key === "home"
-        ? {
-            template: "home",
-            title: "Home",
-            slug: "",
-            content: templates.home.defaultContent,
-          }
-        : {
-            template: "basic",
-            title: "Basic page",
-            slug: "basic-page",
-            body: "This is the Basic template. Use the editor to write your page body.",
-            content: {},
-          };
+    const payload: PreviewState = key === "basic"
+      ? {
+          template: "basic",
+          title: "Basic page",
+          slug: "basic-page",
+          body: "This is the Basic template. Use the editor to write your page body.",
+          content: {},
+        }
+      : {
+          template: key,
+          title: getTemplateLabel(key),
+          slug: "",
+          content: templates[key].defaultContent,
+        };
 
     win.postMessage({ type: "cmsPreviewUpdate", payload }, window.location.origin);
   }, []);
@@ -115,7 +114,7 @@ export default function CmsTemplatesPage() {
     setError(null);
     setIsCreating(true);
     try {
-      const content = selectedTemplate === "home" ? templates.home.defaultContent : {};
+      const content = selectedTemplate === "basic" ? {} : templates[selectedTemplate].defaultContent;
       const id = await create({
         sessionToken,
         title,
@@ -137,6 +136,10 @@ export default function CmsTemplatesPage() {
   const templateChoices: { key: TemplateKey; blurb: string }[] = [
     { key: "basic", blurb: "A simple page with a rich-text Body." },
     { key: "home", blurb: "A section-based home page with structured fields." },
+    {
+      key: "drillVisualization",
+      blurb: "A long-form feature page skeleton for drill geometry storytelling and CTA conversion.",
+    },
   ];
 
   return (
@@ -301,4 +304,3 @@ export default function CmsTemplatesPage() {
     </div>
   );
 }
-
