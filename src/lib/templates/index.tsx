@@ -15,7 +15,7 @@ import {
   type DrillSectionInstance,
   type DrillVisualizationTemplateContent,
 } from "./drillVisualization";
-import { mergeWithDefaults } from "./types";
+import { coerceTemplateContainers, mergeWithDefaults } from "./types";
 
 export { homeSections };
 export { drillVisualizationSections };
@@ -68,6 +68,7 @@ function isLegacyHomeFlatContent(x: unknown): x is LegacyHomeFlatContent {
 
 export function coerceHomeContent(content: unknown): HomeTemplateContent {
   const defaults = homeTemplate.defaultContent;
+  const containerDefs = homeTemplate.containers ?? [{ key: "main", label: "Main" }];
   const allowedTypes = new Set<string>(homeSections.map((s) => s.key));
   const defsByType = new Map<string, (typeof homeSections)[number]>();
   for (const def of homeSections) defsByType.set(def.key, def);
@@ -90,21 +91,38 @@ export function coerceHomeContent(content: unknown): HomeTemplateContent {
     const def = defsByType.get(type);
     if (!def) return null;
     const id = typeof inst?.id === "string" && inst.id.trim() ? inst.id : newId(type, idx);
+    const label = typeof inst?.label === "string" && inst.label.trim() ? inst.label.trim() : undefined;
     const incoming = inst?.data;
 
     if (type === "hero") {
-      return { id, type, data: mergeWithDefaults(def.defaultContent as any, incoming) } as HomeSectionInstance;
+      return {
+        id,
+        ...(label ? { label } : {}),
+        type,
+        data: mergeWithDefaults(def.defaultContent as any, incoming),
+      } as HomeSectionInstance;
     }
     if (type === "newsletter") {
-      return { id, type, data: mergeWithDefaults(def.defaultContent as any, incoming) } as HomeSectionInstance;
+      return {
+        id,
+        ...(label ? { label } : {}),
+        type,
+        data: mergeWithDefaults(def.defaultContent as any, incoming),
+      } as HomeSectionInstance;
     }
     if (type === "footer") {
-      return { id, type, data: mergeWithDefaults(def.defaultContent as any, incoming) } as HomeSectionInstance;
+      return {
+        id,
+        ...(label ? { label } : {}),
+        type,
+        data: mergeWithDefaults(def.defaultContent as any, incoming),
+      } as HomeSectionInstance;
     }
     if (type === "highlights") {
       const merged = mergeWithDefaults(def.defaultContent as any, incoming) as any;
       return {
         id,
+        ...(label ? { label } : {}),
         type,
         data: { items: coerceStringList(merged.items, (def.defaultContent as any).items) },
       } as HomeSectionInstance;
@@ -113,12 +131,24 @@ export function coerceHomeContent(content: unknown): HomeTemplateContent {
     const merged = mergeWithDefaults(def.defaultContent as any, incoming) as any;
     return {
       id,
+      ...(label ? { label } : {}),
       type,
       data: {
         title: typeof merged.title === "string" ? merged.title : (def.defaultContent as any).title,
         items: coerceStringList(merged.items, (def.defaultContent as any).items),
       },
     } as HomeSectionInstance;
+  }
+
+  function finalize(
+    nextSections: HomeSectionInstance[],
+    rawContainers: unknown,
+  ): HomeTemplateContent {
+    const sections = nextSections.length ? nextSections : defaults._sections;
+    return {
+      _sections: sections,
+      _containers: coerceTemplateContainers(rawContainers, sections, containerDefs),
+    };
   }
 
   // Back-compat: previously home content was flat (heroKicker, highlights[], etc.)
@@ -173,7 +203,7 @@ export function coerceHomeContent(content: unknown): HomeTemplateContent {
     const coerced = legacyToInstances
       .map((x, i) => coerceInstance(x, i))
       .filter(Boolean) as HomeSectionInstance[];
-    return { _sections: coerced.length ? coerced : defaults._sections };
+    return finalize(coerced, (content as Record<string, unknown>)._containers);
   }
 
   const obj = content && typeof content === "object" ? (content as Record<string, unknown>) : {};
@@ -184,7 +214,7 @@ export function coerceHomeContent(content: unknown): HomeTemplateContent {
     const coerced = incoming
       .map((x, i) => coerceInstance(x, i))
       .filter(Boolean) as HomeSectionInstance[];
-    return { _sections: coerced.length ? coerced : defaults._sections };
+    return finalize(coerced, (obj as any)._containers);
   }
 
   // Previous "sectioned by keys" shape: {hero:{}, highlights:{}, ...}
@@ -205,14 +235,15 @@ export function coerceHomeContent(content: unknown): HomeTemplateContent {
     const coerced = next
       .map((x, i) => coerceInstance(x, i))
       .filter(Boolean) as HomeSectionInstance[];
-    return { _sections: coerced.length ? coerced : defaults._sections };
+    return finalize(coerced, (obj as any)._containers);
   }
 
-  return defaults;
+  return finalize(defaults._sections, (obj as any)._containers);
 }
 
 export function coerceDrillVisualizationContent(content: unknown): DrillVisualizationTemplateContent {
   const defaults = drillVisualizationTemplate.defaultContent;
+  const containerDefs = drillVisualizationTemplate.containers ?? [];
   const allowedTypes = new Set<string>(drillVisualizationSections.map((s) => s.key));
   const defsByType = new Map<string, (typeof drillVisualizationSections)[number]>();
   for (const def of drillVisualizationSections) defsByType.set(def.key, def);
@@ -232,12 +263,14 @@ export function coerceDrillVisualizationContent(content: unknown): DrillVisualiz
     const def = defsByType.get(type);
     if (!def) return null;
     const id = typeof inst?.id === "string" && inst.id.trim() ? inst.id : newId(type, idx);
+    const label = typeof inst?.label === "string" && inst.label.trim() ? inst.label.trim() : undefined;
     const incoming = inst?.data;
     const merged = mergeWithDefaults(def.defaultContent as any, incoming) as any;
 
     if (type === "structuralProblem") {
       return {
         id,
+        ...(label ? { label } : {}),
         type,
         data: {
           ...merged,
@@ -249,6 +282,7 @@ export function coerceDrillVisualizationContent(content: unknown): DrillVisualiz
     if (type === "historyShift") {
       return {
         id,
+        ...(label ? { label } : {}),
         type,
         data: {
           ...merged,
@@ -260,6 +294,7 @@ export function coerceDrillVisualizationContent(content: unknown): DrillVisualiz
     if (type === "footer") {
       return {
         id,
+        ...(label ? { label } : {}),
         type,
         data: {
           ...merged,
@@ -270,23 +305,38 @@ export function coerceDrillVisualizationContent(content: unknown): DrillVisualiz
       } as DrillSectionInstance;
     }
 
-    return { id, type, data: merged } as DrillSectionInstance;
+    return {
+      id,
+      ...(label ? { label } : {}),
+      type,
+      data: merged,
+    } as DrillSectionInstance;
   }
 
   const obj = content && typeof content === "object" ? (content as Record<string, unknown>) : {};
+
+  function finalize(
+    nextSections: DrillSectionInstance[],
+    rawContainers: unknown,
+    rawTheme: unknown,
+  ): DrillVisualizationTemplateContent {
+    const sections = nextSections.length ? nextSections : defaults._sections;
+    return {
+      _sections: sections,
+      _containers: coerceTemplateContainers(rawContainers, sections, containerDefs),
+      _theme: coerceDrillTheme(rawTheme),
+    };
+  }
 
   if (Array.isArray((obj as any)._sections)) {
     const incoming = (obj as any)._sections as any[];
     const coerced = incoming
       .map((x, i) => coerceInstance(x, i))
       .filter(Boolean) as DrillSectionInstance[];
-    return {
-      _sections: coerced.length ? coerced : defaults._sections,
-      _theme: coerceDrillTheme((obj as any)._theme),
-    };
+    return finalize(coerced, (obj as any)._containers, (obj as any)._theme);
   }
 
-  return { ...defaults, _theme: coerceDrillTheme((obj as any)._theme) };
+  return finalize(defaults._sections, (obj as any)._containers, (obj as any)._theme);
 }
 
 export function coerceTemplateContent(

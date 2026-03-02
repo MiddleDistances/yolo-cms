@@ -1,7 +1,13 @@
 import Link from "next/link";
 import * as React from "react";
 import { CmsInlineText, CmsSelectable } from "./cmsPreviewBridge";
-import type { TemplateDefinition, TemplateSectionDefinition } from "./types";
+import {
+  orderSectionsByContainers,
+  type TemplateContainerDefinition,
+  type TemplateDefinition,
+  type TemplateSectionContainer,
+  type TemplateSectionDefinition,
+} from "./types";
 
 export type DrillHeroContent = {
   kicker: string;
@@ -181,24 +187,56 @@ export type DrillSectionType =
   | "finalCta"
   | "footer";
 
+type DrillSectionBase = {
+  id: string;
+  label?: string;
+};
+
 export type DrillSectionInstance =
-  | { id: string; type: "hero"; data: DrillHeroContent }
-  | { id: string; type: "truthCards"; data: DrillTruthCardsContent }
-  | { id: string; type: "structuralProblem"; data: DrillStructuralContent }
-  | { id: string; type: "proofQuote"; data: DrillProofContent }
-  | { id: string; type: "historyShift"; data: DrillHistoryContent }
-  | { id: string; type: "resourcesAndObjections"; data: DrillResourcesContent }
-  | { id: string; type: "finalCta"; data: DrillCtaContent }
-  | { id: string; type: "footer"; data: DrillFooterContent };
+  | (DrillSectionBase & { type: "hero"; data: DrillHeroContent })
+  | (DrillSectionBase & { type: "truthCards"; data: DrillTruthCardsContent })
+  | (DrillSectionBase & { type: "structuralProblem"; data: DrillStructuralContent })
+  | (DrillSectionBase & { type: "proofQuote"; data: DrillProofContent })
+  | (DrillSectionBase & { type: "historyShift"; data: DrillHistoryContent })
+  | (DrillSectionBase & { type: "resourcesAndObjections"; data: DrillResourcesContent })
+  | (DrillSectionBase & { type: "finalCta"; data: DrillCtaContent })
+  | (DrillSectionBase & { type: "footer"; data: DrillFooterContent });
 
 export type DrillVisualizationTemplateContent = {
   _sections: DrillSectionInstance[];
+  _containers: TemplateSectionContainer[];
   _theme: DrillTheme;
 };
 
 const heroSection: TemplateSectionDefinition<DrillHeroContent> = {
   key: "hero",
   label: "Hero",
+  fieldGroups: [
+    { key: "intro", label: "Intro", fieldKeys: ["kicker", "headline", "blurb"] },
+    {
+      key: "cta",
+      label: "Calls to Action",
+      fieldKeys: ["primaryCtaText", "primaryCtaHref", "secondaryCtaText", "secondaryCtaHref"],
+    },
+    {
+      key: "quick-links",
+      label: "Quick Links",
+      fieldKeys: [
+        "quickLink1Text",
+        "quickLink1Href",
+        "quickLink2Text",
+        "quickLink2Href",
+        "quickLink3Text",
+        "quickLink3Href",
+      ],
+    },
+    {
+      key: "visual",
+      label: "Visual",
+      fieldKeys: ["visualMainImageUrl", "visualFloatImageUrl", "visualCaption"],
+      allowImageComponents: true,
+    },
+  ],
   fields: [
     { key: "kicker", label: "Kicker", type: "string", placeholder: "Feature: 3D Drill Visualization" },
     { key: "headline", label: "Headline", type: "string" },
@@ -241,6 +279,27 @@ const heroSection: TemplateSectionDefinition<DrillHeroContent> = {
 const truthCardsSection: TemplateSectionDefinition<DrillTruthCardsContent> = {
   key: "truthCards",
   label: "Truth Cards",
+  fieldGroups: [
+    { key: "intro", label: "Intro", fieldKeys: ["heading", "subheading"] },
+    {
+      key: "card-1",
+      label: "Card 1",
+      fieldKeys: ["card1Title", "card1Body"],
+      allowImageComponents: true,
+    },
+    {
+      key: "card-2",
+      label: "Card 2",
+      fieldKeys: ["card2Title", "card2Body"],
+      allowImageComponents: true,
+    },
+    {
+      key: "card-3",
+      label: "Card 3",
+      fieldKeys: ["card3Title", "card3Body"],
+      allowImageComponents: true,
+    },
+  ],
   fields: [
     { key: "heading", label: "Section heading", type: "string" },
     { key: "subheading", label: "Section subheading", type: "text" },
@@ -268,6 +327,30 @@ const truthCardsSection: TemplateSectionDefinition<DrillTruthCardsContent> = {
 const structuralProblemSection: TemplateSectionDefinition<DrillStructuralContent> = {
   key: "structuralProblem",
   label: "Structural Problem",
+  fieldGroups: [
+    { key: "intro", label: "Intro", fieldKeys: ["badge"] },
+    {
+      key: "left",
+      label: "Left Panel",
+      fieldKeys: ["leftTitle", "leftBody", "leftBullets"],
+      allowImageComponents: true,
+    },
+    {
+      key: "right",
+      label: "Right Panel",
+      fieldKeys: [
+        "rightTitle",
+        "rightBody",
+        "rightLink1Text",
+        "rightLink1Href",
+        "rightLink2Text",
+        "rightLink2Href",
+        "rightLink3Text",
+        "rightLink3Href",
+      ],
+      allowImageComponents: true,
+    },
+  ],
   fields: [
     { key: "badge", label: "Badge", type: "string" },
     { key: "leftTitle", label: "Left title", type: "string" },
@@ -308,6 +391,27 @@ const structuralProblemSection: TemplateSectionDefinition<DrillStructuralContent
 const proofQuoteSection: TemplateSectionDefinition<DrillProofContent> = {
   key: "proofQuote",
   label: "Proof and Quote",
+  fieldGroups: [
+    { key: "intro", label: "Intro", fieldKeys: ["badge", "title", "body"] },
+    {
+      key: "outcome-1",
+      label: "Outcome 1",
+      fieldKeys: ["outcome1Title", "outcome1Body"],
+      allowImageComponents: true,
+    },
+    {
+      key: "outcome-2",
+      label: "Outcome 2",
+      fieldKeys: ["outcome2Title", "outcome2Body"],
+      allowImageComponents: true,
+    },
+    {
+      key: "quote",
+      label: "Quote",
+      fieldKeys: ["quote", "quoteAttribution"],
+      allowImageComponents: true,
+    },
+  ],
   fields: [
     { key: "badge", label: "Badge", type: "string" },
     { key: "title", label: "Title", type: "string" },
@@ -337,6 +441,20 @@ const proofQuoteSection: TemplateSectionDefinition<DrillProofContent> = {
 const historyShiftSection: TemplateSectionDefinition<DrillHistoryContent> = {
   key: "historyShift",
   label: "History and Strategic Shift",
+  fieldGroups: [
+    {
+      key: "left",
+      label: "Left Panel",
+      fieldKeys: ["leftBadge", "leftTitle", "leftBody", "leftBullets"],
+      allowImageComponents: true,
+    },
+    {
+      key: "right",
+      label: "Right Panel",
+      fieldKeys: ["rightBadge", "rightTitle", "rightBody", "rightCtaText", "rightCtaHref"],
+      allowImageComponents: true,
+    },
+  ],
   fields: [
     { key: "leftBadge", label: "Left badge", type: "string" },
     { key: "leftTitle", label: "Left title", type: "string" },
@@ -370,6 +488,39 @@ const historyShiftSection: TemplateSectionDefinition<DrillHistoryContent> = {
 const resourcesSection: TemplateSectionDefinition<DrillResourcesContent> = {
   key: "resourcesAndObjections",
   label: "Resources and Objections",
+  fieldGroups: [
+    { key: "intro", label: "Intro", fieldKeys: ["heading", "subheading"] },
+    {
+      key: "resource-1",
+      label: "Resource 1",
+      fieldKeys: ["resource1Title", "resource1Body"],
+      allowImageComponents: true,
+    },
+    {
+      key: "resource-2",
+      label: "Resource 2",
+      fieldKeys: ["resource2Title", "resource2Body"],
+      allowImageComponents: true,
+    },
+    {
+      key: "resource-3",
+      label: "Resource 3",
+      fieldKeys: ["resource3Title", "resource3Body"],
+      allowImageComponents: true,
+    },
+    {
+      key: "objection-1",
+      label: "Objection 1",
+      fieldKeys: ["objection1Title", "objection1Body"],
+      allowImageComponents: true,
+    },
+    {
+      key: "objection-2",
+      label: "Objection 2",
+      fieldKeys: ["objection2Title", "objection2Body"],
+      allowImageComponents: true,
+    },
+  ],
   fields: [
     { key: "heading", label: "Heading", type: "string" },
     { key: "subheading", label: "Subheading", type: "text" },
@@ -405,6 +556,14 @@ const resourcesSection: TemplateSectionDefinition<DrillResourcesContent> = {
 const finalCtaSection: TemplateSectionDefinition<DrillCtaContent> = {
   key: "finalCta",
   label: "Final CTA",
+  fieldGroups: [
+    {
+      key: "content",
+      label: "Content",
+      fieldKeys: ["heading", "body", "buttonText", "buttonHref"],
+      allowImageComponents: true,
+    },
+  ],
   fields: [
     { key: "heading", label: "Heading", type: "string" },
     { key: "body", label: "Body", type: "text" },
@@ -422,6 +581,13 @@ const finalCtaSection: TemplateSectionDefinition<DrillCtaContent> = {
 const footerSection: TemplateSectionDefinition<DrillFooterContent> = {
   key: "footer",
   label: "Footer",
+  fieldGroups: [
+    { key: "brand", label: "Brand", fieldKeys: ["brandTitle", "brandBody", "stubNote"] },
+    { key: "features", label: "Features Column", fieldKeys: ["featuresTitle", "featureLinks"] },
+    { key: "use-cases", label: "Use Cases Column", fieldKeys: ["useCasesTitle", "useCaseLinks"] },
+    { key: "resources", label: "Resources Column", fieldKeys: ["resourcesTitle", "resourceLinks"] },
+    { key: "footer-bar", label: "Footer Bar", fieldKeys: ["bottomLeft", "bottomMiddle", "bottomRight"] },
+  ],
   fields: [
     { key: "brandTitle", label: "Brand title", type: "string" },
     { key: "brandBody", label: "Brand body", type: "text" },
@@ -497,10 +663,29 @@ export const drillVisualizationSections = [
   footerSection,
 ] as const;
 
+export const drillVisualizationContainerDefinitions: readonly TemplateContainerDefinition[] = [
+  { key: "hero", label: "Hero", description: "Top-of-page entry block", allowedSectionTypes: ["hero"] },
+  {
+    key: "narrative",
+    label: "Narrative",
+    description: "Problem framing and context blocks",
+    allowedSectionTypes: ["truthCards", "structuralProblem", "historyShift"],
+  },
+  {
+    key: "proof",
+    label: "Proof",
+    description: "Evidence and objection handling blocks",
+    allowedSectionTypes: ["proofQuote", "resourcesAndObjections"],
+  },
+  { key: "cta", label: "CTA", description: "Decision and conversion section", allowedSectionTypes: ["finalCta"] },
+  { key: "footer", label: "Footer", description: "Navigation and legal blocks", allowedSectionTypes: ["footer"] },
+];
+
 export const drillVisualizationTemplate: TemplateDefinition<DrillVisualizationTemplateContent> = {
   key: "drillVisualization",
   label: "Drill Visualization",
   sections: drillVisualizationSections,
+  containers: drillVisualizationContainerDefinitions,
   defaultContent: {
     _theme: drillDefaultTheme,
     _sections: [
@@ -512,6 +697,23 @@ export const drillVisualizationTemplate: TemplateDefinition<DrillVisualizationTe
       { id: "resources-1", type: "resourcesAndObjections", data: resourcesSection.defaultContent },
       { id: "final-cta-1", type: "finalCta", data: finalCtaSection.defaultContent },
       { id: "footer-1", type: "footer", data: footerSection.defaultContent },
+    ],
+    _containers: [
+      { id: "hero", key: "hero", label: "Hero", sectionIds: ["hero-1"] },
+      {
+        id: "narrative",
+        key: "narrative",
+        label: "Narrative",
+        sectionIds: ["truth-cards-1", "structural-problem-1", "history-shift-1"],
+      },
+      {
+        id: "proof",
+        key: "proof",
+        label: "Proof",
+        sectionIds: ["proof-quote-1", "resources-1"],
+      },
+      { id: "cta", key: "cta", label: "CTA", sectionIds: ["final-cta-1"] },
+      { id: "footer", key: "footer", label: "Footer", sectionIds: ["footer-1"] },
     ],
   },
 };
@@ -571,6 +773,54 @@ function splitLinkLine(line: string): { label: string; href?: string } {
     return { label: parts[0], href: parts[1] };
   }
   return { label: raw };
+}
+
+type DrillSectionMediaItem = {
+  id: string;
+  url: string;
+  alt: string;
+  caption: string;
+};
+
+function coerceSectionMediaMap(raw: unknown): Record<string, DrillSectionMediaItem[]> {
+  if (!raw || typeof raw !== "object") return {};
+  const obj = raw as Record<string, unknown>;
+  const map: Record<string, DrillSectionMediaItem[]> = {};
+  for (const [groupKey, value] of Object.entries(obj)) {
+    if (!Array.isArray(value)) continue;
+    map[groupKey] = value
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+      .map((item, index) => ({
+        id:
+          typeof item.id === "string" && item.id.trim()
+            ? item.id.trim()
+            : `${groupKey}-${index + 1}`,
+        url: typeof item.url === "string" ? item.url : "",
+        alt: typeof item.alt === "string" ? item.alt : "",
+        caption: typeof item.caption === "string" ? item.caption : "",
+      }))
+      .filter((item) => item.url.trim().length > 0);
+  }
+  return map;
+}
+
+function GroupMediaItems({
+  items,
+}: {
+  items: DrillSectionMediaItem[];
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div className="drill-media-stack">
+      {items.map((item) => (
+        <figure key={item.id} className="drill-card drill-media-card">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={item.url.trim()} alt={item.alt.trim() || ""} className="drill-media-image" />
+          {item.caption.trim() ? <figcaption className="drill-media-caption">{item.caption.trim()}</figcaption> : null}
+        </figure>
+      ))}
+    </div>
+  );
 }
 
 function LinkMaybe({
@@ -665,7 +915,7 @@ export function DrillVisualizationTemplate({
   preview?: boolean;
 }) {
   const theme = coerceDrillTheme(content._theme);
-  const sections = content._sections ?? [];
+  const sections = orderSectionsByContainers(content._sections ?? [], content._containers ?? []);
 
   return (
     <div className={`drill-shell drill-theme-${theme.preset}`} style={themeVars(theme)}>
@@ -698,6 +948,7 @@ function HeroSection({ id, content, preview }: { id: string; content: DrillHeroC
     { text: content.quickLink2Text, href: content.quickLink2Href, fieldKey: "quickLink2Text" },
     { text: content.quickLink3Text, href: content.quickLink3Href, fieldKey: "quickLink3Text" },
   ].filter((x) => x.text.trim());
+  const mediaByGroup = coerceSectionMediaMap((content as unknown as Record<string, unknown>)._media);
 
   return (
     <section className="drill-hero">
@@ -775,6 +1026,7 @@ function HeroSection({ id, content, preview }: { id: string; content: DrillHeroC
               <CmsInlineText enabled={preview} sectionId={id} fieldKey="visualCaption" value={content.visualCaption} />
             </div>
           </div>
+          <GroupMediaItems items={mediaByGroup.visual ?? []} />
         </div>
       </div>
     </section>
@@ -787,6 +1039,7 @@ function TruthCardsSection({ id, content, preview }: { id: string; content: Dril
     { title: content.card2Title, body: content.card2Body, titleKey: "card2Title", bodyKey: "card2Body" },
     { title: content.card3Title, body: content.card3Body, titleKey: "card3Title", bodyKey: "card3Body" },
   ];
+  const mediaByGroup = coerceSectionMediaMap((content as unknown as Record<string, unknown>)._media);
 
   return (
     <section className="drill-section drill-section-alt">
@@ -808,6 +1061,7 @@ function TruthCardsSection({ id, content, preview }: { id: string; content: Dril
               <p>
                 <CmsInlineText enabled={preview} sectionId={id} fieldKey={card.bodyKey} value={card.body} multiline />
               </p>
+              <GroupMediaItems items={mediaByGroup[`card-${idx + 1}`] ?? []} />
           </article>
         ))}
         </div>
@@ -822,6 +1076,7 @@ function StructuralSection({ id, content, preview }: { id: string; content: Dril
     { text: content.rightLink2Text, href: content.rightLink2Href, fieldKey: "rightLink2Text" },
     { text: content.rightLink3Text, href: content.rightLink3Href, fieldKey: "rightLink3Text" },
   ].filter((x) => x.text.trim());
+  const mediaByGroup = coerceSectionMediaMap((content as unknown as Record<string, unknown>)._media);
 
   return (
     <section className="drill-section">
@@ -843,6 +1098,7 @@ function StructuralSection({ id, content, preview }: { id: string; content: Dril
             </li>
           ))}
         </ul>
+          <GroupMediaItems items={mediaByGroup.left ?? []} />
       </article>
 
         <article className="drill-feature-panel">
@@ -865,6 +1121,7 @@ function StructuralSection({ id, content, preview }: { id: string; content: Dril
             ))}
           </div>
         ) : null}
+          <GroupMediaItems items={mediaByGroup.right ?? []} />
       </article>
       </div>
     </section>
@@ -876,6 +1133,7 @@ function ProofQuoteSection({ id, content, preview }: { id: string; content: Dril
     { title: content.outcome1Title, body: content.outcome1Body, titleKey: "outcome1Title", bodyKey: "outcome1Body" },
     { title: content.outcome2Title, body: content.outcome2Body, titleKey: "outcome2Title", bodyKey: "outcome2Body" },
   ];
+  const mediaByGroup = coerceSectionMediaMap((content as unknown as Record<string, unknown>)._media);
 
   return (
     <section className="drill-section drill-section-alt">
@@ -900,9 +1158,11 @@ function ProofQuoteSection({ id, content, preview }: { id: string; content: Dril
                 <p>
                   <CmsInlineText enabled={preview} sectionId={id} fieldKey={o.bodyKey} value={o.body} multiline />
                 </p>
+                <GroupMediaItems items={mediaByGroup[`outcome-${idx + 1}`] ?? []} />
             </div>
           ))}
         </div>
+          <GroupMediaItems items={mediaByGroup.intro ?? []} />
       </article>
 
         <aside className="drill-pull-quote">
@@ -913,6 +1173,7 @@ function ProofQuoteSection({ id, content, preview }: { id: string; content: Dril
           <div className="drill-quote-attribution">
             <CmsInlineText enabled={preview} sectionId={id} fieldKey="quoteAttribution" value={content.quoteAttribution} />
           </div>
+          <GroupMediaItems items={mediaByGroup.quote ?? []} />
         </aside>
       </div>
     </section>
@@ -920,6 +1181,7 @@ function ProofQuoteSection({ id, content, preview }: { id: string; content: Dril
 }
 
 function HistoryShiftSection({ id, content, preview }: { id: string; content: DrillHistoryContent; preview: boolean }) {
+  const mediaByGroup = coerceSectionMediaMap((content as unknown as Record<string, unknown>)._media);
   return (
     <section className="drill-section">
       <div className="drill-container drill-feature-row">
@@ -940,6 +1202,7 @@ function HistoryShiftSection({ id, content, preview }: { id: string; content: Dr
             </li>
           ))}
         </ul>
+          <GroupMediaItems items={mediaByGroup.left ?? []} />
       </article>
 
         <article className="drill-feature-panel">
@@ -959,6 +1222,7 @@ function HistoryShiftSection({ id, content, preview }: { id: string; content: Dr
         >
           <CmsInlineText enabled={preview} sectionId={id} fieldKey="rightCtaText" value={content.rightCtaText} />
         </Link>
+          <GroupMediaItems items={mediaByGroup.right ?? []} />
       </article>
       </div>
     </section>
@@ -975,6 +1239,7 @@ function ResourcesSection({ id, content, preview }: { id: string; content: Drill
     { title: content.objection1Title, body: content.objection1Body, titleKey: "objection1Title", bodyKey: "objection1Body" },
     { title: content.objection2Title, body: content.objection2Body, titleKey: "objection2Title", bodyKey: "objection2Body" },
   ];
+  const mediaByGroup = coerceSectionMediaMap((content as unknown as Record<string, unknown>)._media);
 
   return (
     <section className="drill-section drill-section-alt">
@@ -987,6 +1252,7 @@ function ResourcesSection({ id, content, preview }: { id: string; content: Drill
             <CmsInlineText enabled={preview} sectionId={id} fieldKey="subheading" value={content.subheading} multiline />
           </p>
         </div>
+        <GroupMediaItems items={mediaByGroup.intro ?? []} />
         <div className="drill-grid drill-grid-3">
         {resourceCards.map((card, idx) => (
             <article key={idx} className="drill-card">
@@ -996,6 +1262,7 @@ function ResourcesSection({ id, content, preview }: { id: string; content: Drill
               <p>
                 <CmsInlineText enabled={preview} sectionId={id} fieldKey={card.bodyKey} value={card.body} multiline />
               </p>
+              <GroupMediaItems items={mediaByGroup[`resource-${idx + 1}`] ?? []} />
           </article>
         ))}
       </div>
@@ -1009,6 +1276,7 @@ function ResourcesSection({ id, content, preview }: { id: string; content: Drill
               <p>
                 <CmsInlineText enabled={preview} sectionId={id} fieldKey={card.bodyKey} value={card.body} multiline />
               </p>
+              <GroupMediaItems items={mediaByGroup[`objection-${idx + 1}`] ?? []} />
           </article>
         ))}
         </div>
@@ -1018,6 +1286,7 @@ function ResourcesSection({ id, content, preview }: { id: string; content: Drill
 }
 
 function FinalCtaSection({ id, content, preview }: { id: string; content: DrillCtaContent; preview: boolean }) {
+  const mediaByGroup = coerceSectionMediaMap((content as unknown as Record<string, unknown>)._media);
   return (
     <section className="drill-cta-section">
       <div className="drill-container">
@@ -1034,6 +1303,7 @@ function FinalCtaSection({ id, content, preview }: { id: string; content: DrillC
         >
           <CmsInlineText enabled={preview} sectionId={id} fieldKey="buttonText" value={content.buttonText} />
         </Link>
+        <GroupMediaItems items={mediaByGroup.content ?? []} />
       </div>
     </section>
   );

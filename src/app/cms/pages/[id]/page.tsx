@@ -5,7 +5,6 @@ import { useParams } from "next/navigation";
 import * as React from "react";
 import { useMutation, useQuery } from "convex/react";
 import { anyApi } from "convex/server";
-import { GripVertical, Trash2 } from "lucide-react";
 import type { PageDoc } from "@/lib/cmsTypes";
 import { coerceTemplateContent, getTemplateLabel, type TemplateKey, templates } from "@/lib/templates";
 import {
@@ -13,7 +12,14 @@ import {
   drillDefaultTheme,
   type DrillTheme,
 } from "@/lib/templates/drillVisualization";
-import type { TemplateField, TemplateSectionDefinition } from "@/lib/templates/types";
+import {
+  coerceTemplateContainers,
+  type TemplateContainerDefinition,
+  type TemplateField,
+  type TemplateFieldGroupDefinition,
+  type TemplateSectionContainer,
+  type TemplateSectionDefinition,
+} from "@/lib/templates/types";
 import { clearCmsSessionToken, readCmsSessionToken } from "@/lib/cmsSession";
 import { isInlineEditingEnabled, isInlineStyleEditingEnabled } from "@/lib/cmsFlags";
 import { emitCmsTelemetry } from "@/lib/cmsTelemetry";
@@ -152,6 +158,165 @@ const DRILL_THEME_FIELDS: readonly DrillThemeField[] = [
   { key: "ctaGradientEnd", label: "CTA gradient end", placeholder: "#9089fc" },
 ];
 
+type SectionFieldGroup = {
+  key: string;
+  label: string;
+  allowImageComponents: boolean;
+  fields: TemplateField[];
+};
+
+type SectionMediaItem = {
+  id: string;
+  url: string;
+  alt: string;
+  caption: string;
+};
+
+type SectionMediaMap = Record<string, SectionMediaItem[]>;
+
+type LayerSelection =
+  | { kind: "container"; containerKey: string }
+  | { kind: "section"; containerKey: string; sectionId: string }
+  | { kind: "group"; containerKey: string; sectionId: string; groupKey: string };
+
+function humanizeToken(input: string) {
+  const expanded = input
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/([A-Za-z])([0-9])/g, "$1 $2")
+    .replace(/([0-9])([A-Za-z])/g, "$1 $2");
+  const parts = expanded.split(/\s+/).filter(Boolean);
+  return parts
+    .map((part) => {
+      const upper = part.toUpperCase();
+      if (upper === "CTA" || upper === "URL" || upper === "ID" || upper === "PDF") return upper;
+      return part[0].toUpperCase() + part.slice(1).toLowerCase();
+    })
+    .join(" ");
+}
+
+function deriveFieldGroup(fieldKey: string): { key: string; label: string; force: boolean } {
+  const numberedMatchers: Array<{ pattern: RegExp; labelPrefix: string }> = [
+    { pattern: /^card(\d+)/, labelPrefix: "Card" },
+    { pattern: /^outcome(\d+)/, labelPrefix: "Outcome" },
+    { pattern: /^resource(\d+)/, labelPrefix: "Resource" },
+    { pattern: /^objection(\d+)/, labelPrefix: "Objection" },
+    { pattern: /^quickLink(\d+)/, labelPrefix: "Quick Link" },
+    { pattern: /^rightLink(\d+)/, labelPrefix: "Right Link" },
+    { pattern: /^link(\d+)/, labelPrefix: "Link" },
+  ];
+  for (const matcher of numberedMatchers) {
+    const match = fieldKey.match(matcher.pattern);
+    if (!match) continue;
+    const index = Number(match[1]);
+    return {
+      key: `${matcher.labelPrefix.toLowerCase().replace(/\s+/g, "-")}-${index}`,
+      label: `${matcher.labelPrefix} ${index}`,
+      force: true,
+    };
+  }
+  if (/^left[A-Z]/.test(fieldKey)) return { key: "left", label: "Left Panel", force: true };
+  if (/^right[A-Z]/.test(fieldKey)) return { key: "right", label: "Right Panel", force: true };
+  if (/^visual[A-Z]/.test(fieldKey)) return { key: "visual", label: "Visual", force: true };
+
+  const suffixMatch = fieldKey.match(
+    /^(.*?)(Title|Body|Text|Href|Badge|Blurb|Placeholder|Links|ImageUrl|Image|Caption|Left|Middle|Right|Start|End)$/,
+  );
+  if (suffixMatch && suffixMatch[1]) {
+    const root = suffixMatch[1];
+    return { key: `root:${root}`, label: humanizeToken(root), force: false };
+  }
+
+  return { key: "general", label: "General", force: false };
+}
+
+function coerceSectionMediaMap(raw: unknown): SectionMediaMap {
+  if (!raw || typeof raw !== "object") return {};
+  const obj = raw as Record<string, unknown>;
+  const map: SectionMediaMap = {};
+  for (const [groupKey, value] of Object.entries(obj)) {
+    if (!Array.isArray(value)) continue;
+    map[groupKey] = value
+      .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+      .map((item, index) => ({
+        id:
+          typeof item.id === "string" && item.id.trim()
+            ? item.id.trim()
+            : `${groupKey}-${index + 1}`,
+        url: typeof item.url === "string" ? item.url : "",
+        alt: typeof item.alt === "string" ? item.alt : "",
+        caption: typeof item.caption === "string" ? item.caption : "",
+      }));
+  }
+  return map;
+}
+
+function buildFieldGroups(
+  fields: readonly TemplateField[],
+  explicitGroups?: readonly TemplateFieldGroupDefinition[],
+): SectionFieldGroup[] {
+  if (!fields.length) return [];
+  const byFieldKey = new Map(fields.map((field) => [field.key, field]));
+  const assigned = new Set<string>();
+
+  if (explicitGroups?.length) {
+    const groups: SectionFieldGroup[] = [];
+    for (const group of explicitGroups) {
+      const groupFields: TemplateField[] = [];
+      for (const fieldKey of group.fieldKeys) {
+        const field = byFieldKey.get(fieldKey);
+        if (!field || assigned.has(fieldKey)) continue;
+        groupFields.push(field);
+        assigned.add(fieldKey);
+      }
+      if (groupFields.length === 0) continue;
+      groups.push({
+        key: group.key,
+        label: group.label,
+        allowImageComponents: Boolean(group.allowImageComponents),
+        fields: groupFields,
+      });
+    }
+    const leftovers = fields.filter((field) => !assigned.has(field.key));
+    if (leftovers.length > 0) {
+      groups.push({
+        key: "general",
+        label: "General",
+        allowImageComponents: true,
+        fields: leftovers,
+      });
+    }
+    return groups;
+  }
+
+  const derived = fields.map((field) => ({ field, group: deriveFieldGroup(field.key) }));
+  const counts = new Map<string, number>();
+  for (const item of derived) {
+    counts.set(item.group.key, (counts.get(item.group.key) ?? 0) + 1);
+  }
+
+  const groups: SectionFieldGroup[] = [];
+  const byKey = new Map<string, SectionFieldGroup>();
+  for (const item of derived) {
+    const shouldGroup = item.group.force || (counts.get(item.group.key) ?? 0) > 1;
+    const groupKey = shouldGroup ? item.group.key : "general";
+    const groupLabel = shouldGroup ? item.group.label : "General";
+    const existing = byKey.get(groupKey);
+    if (existing) {
+      existing.fields.push(item.field);
+      continue;
+    }
+    const created: SectionFieldGroup = {
+      key: groupKey,
+      label: groupLabel,
+      allowImageComponents: true,
+      fields: [item.field],
+    };
+    byKey.set(groupKey, created);
+    groups.push(created);
+  }
+  return groups;
+}
+
 export default function CmsEditPage() {
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
   const params = useParams<{ id: string }>();
@@ -222,9 +387,10 @@ function CmsEditWithConvex({ id }: { id: string }) {
   const [content, setContent] = React.useState<Record<string, unknown>>({});
   const [error, setError] = React.useState<string | null>(null);
   const [isSaving, setIsSaving] = React.useState(false);
+  const [openContainers, setOpenContainers] = React.useState<Record<string, boolean>>({});
   const [openSections, setOpenSections] = React.useState<Record<string, boolean>>({});
   const [openFields, setOpenFields] = React.useState<Record<string, boolean>>({});
-  const [draggingSectionId, setDraggingSectionId] = React.useState<string | null>(null);
+  const [layerSelection, setLayerSelection] = React.useState<LayerSelection | null>(null);
   const [isPreviewReady, setIsPreviewReady] = React.useState(false);
   const [isUploadingTemplateImage, setIsUploadingTemplateImage] = React.useState(false);
   const [templateImageUploadError, setTemplateImageUploadError] = React.useState<string | null>(null);
@@ -297,8 +463,10 @@ function CmsEditWithConvex({ id }: { id: string }) {
     redoStackRef.current = [];
 
     // Everything should be collapsed by default.
+    setOpenContainers({});
     setOpenSections({});
     setOpenFields({});
+    setLayerSelection(null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page]);
 
@@ -601,16 +769,25 @@ function CmsEditWithConvex({ id }: { id: string }) {
   }
 
   type SectionDefinition = TemplateSectionDefinition<Record<string, unknown>>;
+  type ContainerDefinition = TemplateContainerDefinition;
   type SectionInstance = {
     id: string;
+    label?: string;
     type: string;
     data: Record<string, unknown>;
   };
+  type SectionContainer = TemplateSectionContainer;
 
   const sectionDefs = React.useMemo(() => {
     if (template === "basic") return [] as readonly SectionDefinition[];
     const raw = templates[template].sections ?? [];
     return raw as readonly SectionDefinition[];
+  }, [template]);
+
+  const containerDefs = React.useMemo(() => {
+    if (template === "basic") return [] as readonly ContainerDefinition[];
+    const raw = templates[template].containers ?? [];
+    return raw as readonly ContainerDefinition[];
   }, [template]);
 
   const defsByType = React.useMemo(() => {
@@ -624,6 +801,27 @@ function CmsEditWithConvex({ id }: { id: string }) {
     return Array.isArray(raw) ? (raw as SectionInstance[]) : [];
   }, [content]);
 
+  const sectionContainers = React.useMemo(() => {
+    if (template === "basic") return [] as SectionContainer[];
+    const raw =
+      content && typeof content === "object"
+        ? (content as Record<string, unknown>)._containers
+        : undefined;
+    return coerceTemplateContainers(raw, sectionInstances, containerDefs);
+  }, [template, content, sectionInstances, containerDefs]);
+
+  const sectionById = React.useMemo(() => {
+    const m = new Map<string, SectionInstance>();
+    for (const section of sectionInstances) m.set(section.id, section);
+    return m;
+  }, [sectionInstances]);
+
+  const containerByKey = React.useMemo(() => {
+    const m = new Map<string, SectionContainer>();
+    for (const container of sectionContainers) m.set(container.key, container);
+    return m;
+  }, [sectionContainers]);
+
   const drillTheme = React.useMemo(() => {
     if (template !== "drillVisualization") return null;
     const raw =
@@ -633,8 +831,42 @@ function CmsEditWithConvex({ id }: { id: string }) {
     return coerceDrillTheme(raw);
   }, [template, content]);
 
+  function orderSectionsByContainers(nextSections: SectionInstance[], nextContainers: SectionContainer[]) {
+    const byId = new Map(nextSections.map((section) => [section.id, section]));
+    const ordered: SectionInstance[] = [];
+    const used = new Set<string>();
+    for (const container of nextContainers) {
+      for (const sectionId of container.sectionIds) {
+        const section = byId.get(sectionId);
+        if (!section || used.has(sectionId)) continue;
+        ordered.push(section);
+        used.add(sectionId);
+      }
+    }
+    for (const section of nextSections) {
+      if (!used.has(section.id)) ordered.push(section);
+    }
+    return ordered;
+  }
+
+  function setTemplateLayout(nextSections: SectionInstance[], nextContainers: SectionContainer[]) {
+    const normalizedContainers = coerceTemplateContainers(nextContainers, nextSections, containerDefs);
+    const orderedSections = orderSectionsByContainers(nextSections, normalizedContainers);
+    setContent((prev) => ({ ...(prev ?? {}), _sections: orderedSections, _containers: normalizedContainers }));
+  }
+
   function setSectionInstances(next: SectionInstance[]) {
-    setContent((prev) => ({ ...(prev ?? {}), _sections: next }));
+    setTemplateLayout(next, sectionContainers);
+  }
+
+  function pickContainerForType(type: string) {
+    if (sectionContainers.length === 0) return null;
+    const allowed = sectionContainers.find((container) => {
+      const def = containerDefs.find((d) => d.key === container.key);
+      if (!def?.allowedSectionTypes?.length) return true;
+      return def.allowedSectionTypes.includes(type);
+    });
+    return allowed ?? sectionContainers[0];
   }
 
   function setDrillThemeField(key: keyof DrillTheme, value: string) {
@@ -652,12 +884,50 @@ function CmsEditWithConvex({ id }: { id: string }) {
     });
   }
 
+  const getFieldGroupsForSection = React.useCallback((section: SectionInstance) => {
+    const def = defsByType.get(section.type);
+    if (!def) return [] as SectionFieldGroup[];
+    return buildFieldGroups(def.fields, def.fieldGroups);
+  }, [defsByType]);
+
+  React.useEffect(() => {
+    if (template === "basic" || sectionContainers.length === 0) {
+      setLayerSelection((prev) => (prev === null ? prev : null));
+      return;
+    }
+
+    setLayerSelection((prev) => {
+      const fallback: LayerSelection = {
+        kind: "container",
+        containerKey: sectionContainers[0].key,
+      };
+      if (!prev) return fallback;
+
+      const selectedContainer = containerByKey.get(prev.containerKey);
+      if (!selectedContainer) return fallback;
+      if (prev.kind === "container") return prev;
+
+      const selectedSection = sectionById.get(prev.sectionId);
+      if (!selectedSection || !selectedContainer.sectionIds.includes(prev.sectionId)) {
+        return { kind: "container", containerKey: selectedContainer.key };
+      }
+      if (prev.kind === "section") return prev;
+
+      const groups = getFieldGroupsForSection(selectedSection);
+      if (!groups.some((g) => g.key === prev.groupKey)) {
+        return { kind: "section", containerKey: selectedContainer.key, sectionId: selectedSection.id };
+      }
+
+      return prev;
+    });
+  }, [template, sectionContainers, containerByKey, sectionById, getFieldGroupsForSection]);
+
   function newInstanceId(type: string) {
     const base = `${type}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     return base;
   }
 
-  function addSection(type: string) {
+  function addSection(type: string, preferredContainerKey?: string) {
     const def = defsByType.get(type);
     if (!def) return;
     const inst: SectionInstance = {
@@ -665,11 +935,43 @@ function CmsEditWithConvex({ id }: { id: string }) {
       type,
       data: { ...(def.defaultContent as Record<string, unknown>) },
     };
-    setSectionInstances([...(sectionInstances ?? []), inst]);
+    const nextSections = [...(sectionInstances ?? []), inst];
+    const nextContainers = sectionContainers.map((container) => ({
+      ...container,
+      sectionIds: [...container.sectionIds],
+    }));
+    const preferred =
+      typeof preferredContainerKey === "string"
+        ? nextContainers.find((container) => container.key === preferredContainerKey)
+        : null;
+    const preferredDef =
+      preferred && containerDefs.find((defn) => defn.key === preferred.key);
+    const preferredAllowed =
+      !preferredDef?.allowedSectionTypes?.length ||
+      preferredDef.allowedSectionTypes.includes(type);
+    const target = preferred && preferredAllowed ? preferred : pickContainerForType(type);
+    if (target) {
+      const container = nextContainers.find((item) => item.key === target.key);
+      if (container) container.sectionIds.push(inst.id);
+      setOpenContainers((prev) => ({ ...prev, [target.key]: true }));
+    }
+    setTemplateLayout(nextSections, nextContainers);
+    setOpenSections((prev) => ({ ...prev, [inst.id]: true }));
+    if (target) {
+      setLayerSelection({ kind: "section", containerKey: target.key, sectionId: inst.id });
+    }
   }
 
   function removeSection(id: string) {
-    setSectionInstances((sectionInstances ?? []).filter((s) => s.id !== id));
+    const owningContainerKey = sectionContainers.find((container) =>
+      container.sectionIds.includes(id),
+    )?.key;
+    const nextSections = (sectionInstances ?? []).filter((s) => s.id !== id);
+    const nextContainers = sectionContainers.map((container) => ({
+      ...container,
+      sectionIds: container.sectionIds.filter((sectionId) => sectionId !== id),
+    }));
+    setTemplateLayout(nextSections, nextContainers);
     setOpenSections((prev) => {
       const next = { ...prev };
       delete next[id];
@@ -682,16 +984,126 @@ function CmsEditWithConvex({ id }: { id: string }) {
       }
       return next;
     });
+    setLayerSelection((prev) => {
+      if (!prev || prev.kind === "container") return prev;
+      if (prev.sectionId !== id) return prev;
+      if (owningContainerKey) return { kind: "container", containerKey: owningContainerKey };
+      return null;
+    });
   }
 
-  function reorderIds(ids: string[], fromId: string, toId: string) {
-    const fromIdx = ids.indexOf(fromId);
-    const toIdx = ids.indexOf(toId);
-    if (fromIdx === -1 || toIdx === -1) return ids;
-    const next = ids.slice();
-    next.splice(fromIdx, 1);
-    next.splice(toIdx, 0, fromId);
-    return next;
+  function renameSectionLabel(sectionId: string, nextLabel: string) {
+    const normalized = nextLabel.trim();
+    const nextSections = sectionInstances.map((section) => {
+      if (section.id !== sectionId) return section;
+      if (!normalized) {
+        const { label, ...rest } = section;
+        void label;
+        return rest;
+      }
+      return { ...section, label: normalized };
+    });
+    setSectionInstances(nextSections);
+  }
+
+  function duplicateSection(sectionId: string) {
+    const source = sectionInstances.find((section) => section.id === sectionId);
+    if (!source) return;
+
+    const duplicate: SectionInstance = {
+      ...source,
+      id: newInstanceId(source.type),
+      label: source.label ? `${source.label} Copy` : undefined,
+      data: deepClone(source.data),
+    };
+    const nextSections = [...sectionInstances];
+    const sourceIndex = nextSections.findIndex((section) => section.id === sectionId);
+    const insertAt = sourceIndex >= 0 ? sourceIndex + 1 : nextSections.length;
+    nextSections.splice(insertAt, 0, duplicate);
+
+    const nextContainers = sectionContainers.map((container) => ({
+      ...container,
+      sectionIds: [...container.sectionIds],
+    }));
+    const container = nextContainers.find((item) => item.sectionIds.includes(sectionId));
+    if (container) {
+      const idx = container.sectionIds.indexOf(sectionId);
+      container.sectionIds.splice(idx + 1, 0, duplicate.id);
+      setOpenContainers((prev) => ({ ...prev, [container.key]: true }));
+    } else {
+      const fallback = pickContainerForType(source.type);
+      if (fallback) {
+        const target = nextContainers.find((item) => item.key === fallback.key);
+        if (target) target.sectionIds.push(duplicate.id);
+      }
+    }
+
+    setTemplateLayout(nextSections, nextContainers);
+    setOpenSections((prev) => ({ ...prev, [duplicate.id]: true }));
+    if (container) {
+      setLayerSelection({ kind: "section", containerKey: container.key, sectionId: duplicate.id });
+    }
+  }
+
+  function moveSectionWithinContainer(containerKey: string, sectionId: string, direction: -1 | 1) {
+    const nextContainers = sectionContainers.map((container) => ({
+      ...container,
+      sectionIds: [...container.sectionIds],
+    }));
+    const container = nextContainers.find((item) => item.key === containerKey);
+    if (!container) return;
+    const currentIndex = container.sectionIds.indexOf(sectionId);
+    if (currentIndex === -1) return;
+    const targetIndex = currentIndex + direction;
+    if (targetIndex < 0 || targetIndex >= container.sectionIds.length) return;
+    const nextIds = container.sectionIds.slice();
+    nextIds.splice(currentIndex, 1);
+    nextIds.splice(targetIndex, 0, sectionId);
+    container.sectionIds = nextIds;
+    setTemplateLayout(sectionInstances, nextContainers);
+  }
+
+  function moveSectionToContainer(sectionId: string, targetContainerKey: string) {
+    const section = sectionById.get(sectionId);
+    if (!section) return;
+    const targetDef = containerDefs.find((d) => d.key === targetContainerKey);
+    if (targetDef?.allowedSectionTypes?.length && !targetDef.allowedSectionTypes.includes(section.type)) {
+      setInlineHint(`Cannot move ${section.type} into ${targetDef.label}.`);
+      return;
+    }
+    const nextContainers = sectionContainers.map((container) => ({
+      ...container,
+      sectionIds: container.sectionIds.filter((id) => id !== sectionId),
+    }));
+    const target = nextContainers.find((container) => container.key === targetContainerKey);
+    if (!target) return;
+    target.sectionIds.push(sectionId);
+    setTemplateLayout(sectionInstances, nextContainers);
+    setLayerSelection((prev) => {
+      if (!prev || prev.kind === "container") return prev;
+      if (prev.sectionId !== sectionId) return prev;
+      if (prev.kind === "section") {
+        return { kind: "section", containerKey: targetContainerKey, sectionId };
+      }
+      return {
+        kind: "group",
+        containerKey: targetContainerKey,
+        sectionId,
+        groupKey: prev.groupKey,
+      };
+    });
+  }
+
+  function renameContainerLabel(containerKey: string, label: string) {
+    const nextLabel = label.trim() || containerDefs.find((d) => d.key === containerKey)?.label || containerKey;
+    const nextContainers = sectionContainers.map((container) =>
+      container.key === containerKey ? { ...container, label: nextLabel } : container,
+    );
+    setTemplateLayout(sectionInstances, nextContainers);
+  }
+
+  function toggleContainer(containerKey: string) {
+    setOpenContainers((prev) => ({ ...prev, [containerKey]: !(prev[containerKey] ?? true) }));
   }
 
   function toggleSection(key: string) {
@@ -701,6 +1113,26 @@ function CmsEditWithConvex({ id }: { id: string }) {
   function toggleField(sectionKey: string, fieldKey: string) {
     const k = `${sectionKey}.${fieldKey}`;
     setOpenFields((prev) => ({ ...prev, [k]: !prev[k] }));
+  }
+
+  function setAllPanelsOpen(nextOpen: boolean) {
+    const nextContainers: Record<string, boolean> = {};
+    for (const container of sectionContainers) nextContainers[container.key] = nextOpen;
+    setOpenContainers(nextContainers);
+
+    const nextSections: Record<string, boolean> = {};
+    const nextFields: Record<string, boolean> = {};
+
+    for (const section of sectionInstances) {
+      nextSections[section.id] = nextOpen;
+      const def = defsByType.get(section.type);
+      if (!def) continue;
+      for (const field of def.fields) {
+        nextFields[`${section.id}.${field.key}`] = nextOpen;
+      }
+    }
+    setOpenFields(nextFields);
+    setOpenSections(nextSections);
   }
 
   async function uploadImage(file: File) {
@@ -741,6 +1173,16 @@ function CmsEditWithConvex({ id }: { id: string }) {
     }
   }
 
+  const selectedContainerKey =
+    template === "basic"
+      ? null
+      : layerSelection?.containerKey ?? sectionContainers[0]?.key ?? null;
+  const selectedContainer =
+    selectedContainerKey !== null ? containerByKey.get(selectedContainerKey) ?? null : null;
+  const selectedSectionsInContainer =
+    selectedContainer?.sectionIds
+      .map((sectionId) => sectionById.get(sectionId))
+      .filter((section): section is SectionInstance => Boolean(section)) ?? [];
   // IMPORTANT: keep early returns AFTER hooks to avoid "change in order of hooks".
   if (page === undefined) {
     return (
@@ -839,6 +1281,10 @@ function CmsEditWithConvex({ id }: { id: string }) {
                 onChange={(e) => {
                   const next = e.target.value as TemplateKey;
                   setTemplate(next);
+                  setOpenContainers({});
+                  setOpenSections({});
+                  setOpenFields({});
+                  setLayerSelection(null);
                   if (next === "basic") {
                     setContent({});
                   } else {
@@ -942,7 +1388,11 @@ function CmsEditWithConvex({ id }: { id: string }) {
                   );
                   undoStackRef.current = [];
                   redoStackRef.current = [];
+                  setOpenContainers({});
                   setConflictWarning(null);
+                  setOpenSections({});
+                  setOpenFields({});
+                  setLayerSelection(null);
                 }}
               >
                 Reload latest server version
@@ -966,6 +1416,22 @@ function CmsEditWithConvex({ id }: { id: string }) {
                   <div className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
                     Structured fields defined by this template.
                   </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAllPanelsOpen(true)}
+                    className="inline-flex h-8 items-center justify-center rounded-full border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900"
+                  >
+                    Expand all
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAllPanelsOpen(false)}
+                    className="inline-flex h-8 items-center justify-center rounded-full border border-zinc-200 bg-white px-3 text-xs font-medium text-zinc-900 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900"
+                  >
+                    Collapse all
+                  </button>
                 </div>
               </div>
 
@@ -1021,198 +1487,575 @@ function CmsEditWithConvex({ id }: { id: string }) {
                 </div>
               ) : null}
 
-              <div className="mt-4 flex flex-col gap-6">
-                {sectionInstances.map((inst) => {
-                  const def = defsByType.get(inst.type);
-                  if (!def) return null;
-                  const sectionValue = inst.data;
-                  const sectionIsOpen = Boolean(openSections[inst.id]);
-                  const sectionPanelId = `section-${inst.id}`;
-                  const isDragging = draggingSectionId === inst.id;
-                  return (
-                    <div
-                      key={inst.id}
-                      id={`cms-section-${inst.id}`}
-                      className={`rounded-2xl border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-black ${isDragging ? "opacity-60" : ""}`}
-                      draggable
-                      onDragStart={(e) => {
-                        setDraggingSectionId(inst.id);
-                        e.dataTransfer.effectAllowed = "move";
-                        try {
-                          e.dataTransfer.setData("text/plain", inst.id);
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                      onDragEnd={() => setDraggingSectionId(null)}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        e.dataTransfer.dropEffect = "move";
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        const from =
-                          draggingSectionId ?? (e.dataTransfer.getData("text/plain") || "");
-                        const to = inst.id;
-                        if (!from || from === to) return;
-                        const currentIds = (sectionInstances ?? []).map((s) => s.id);
-                        const nextIds = reorderIds(currentIds, from, to);
-                        const byId = new Map((sectionInstances ?? []).map((s) => [s.id, s]));
-                        setSectionInstances(nextIds.map((id) => byId.get(id)).filter(Boolean) as SectionInstance[]);
-                        setDraggingSectionId(null);
-                      }}
-                    >
-                      <div
-                        role="button"
-                        tabIndex={0}
-                        aria-expanded={sectionIsOpen}
-                        aria-controls={sectionPanelId}
-                        className="flex w-full items-start justify-between gap-4 text-left"
-                        onClick={() => toggleSection(inst.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault();
-                            toggleSection(inst.id);
-                          }
-                        }}
+              <div className="mt-4 grid grid-cols-1 gap-3 xl:grid-cols-12">
+                <div className="xl:col-span-4 rounded-xl border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-black">
+                  <div className="mb-2 flex items-center justify-between">
+                    <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+                      Layers
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setAllPanelsOpen(true)}
+                        className="inline-flex h-6 items-center justify-center rounded border border-zinc-200 bg-white px-2 text-[10px] font-medium text-zinc-900 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900"
                       >
-                        <div className="flex min-w-0 items-start gap-2">
-                          <div className="mt-0.5 shrink-0 text-zinc-500 dark:text-zinc-400">
-                            <GripVertical className="h-4 w-4" aria-hidden="true" />
+                        + all
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAllPanelsOpen(false)}
+                        className="inline-flex h-6 items-center justify-center rounded border border-zinc-200 bg-white px-2 text-[10px] font-medium text-zinc-900 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50 dark:hover:bg-zinc-900"
+                      >
+                        - all
+                      </button>
+                    </div>
+                  </div>
+                  <div className="max-h-[62vh] overflow-y-auto pr-1">
+                    {sectionContainers.map((container) => {
+                      const sectionsInContainer = container.sectionIds
+                        .map((sectionId) => sectionById.get(sectionId))
+                        .filter((section): section is SectionInstance => Boolean(section));
+                      const containerIsOpen = openContainers[container.key] ?? true;
+                      const isContainerSelected =
+                        layerSelection?.kind === "container" &&
+                        layerSelection.containerKey === container.key;
+
+                      return (
+                        <div key={container.id} className="mb-1">
+                          <div
+                            className={`flex items-center gap-1 rounded px-1 py-0.5 ${
+                              isContainerSelected
+                                ? "bg-zinc-200 dark:bg-zinc-800"
+                                : "hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleContainer(container.key)}
+                              className="inline-flex h-5 w-5 items-center justify-center rounded text-[11px] text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                              aria-label={containerIsOpen ? "Collapse container" : "Expand container"}
+                            >
+                              {containerIsOpen ? "▾" : "▸"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setLayerSelection({ kind: "container", containerKey: container.key })}
+                              className="flex min-w-0 flex-1 items-center justify-between text-left"
+                            >
+                              <span className="truncate text-xs font-medium">{container.label}</span>
+                              <span className="ml-2 text-[10px] text-zinc-600 dark:text-zinc-400">
+                                {sectionsInContainer.length}
+                              </span>
+                            </button>
                           </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold">{def.label}</div>
-                            <div className="mt-1 truncate text-xs text-zinc-600 dark:text-zinc-400">
-                              {inst.type} • {inst.id}
+
+                          {!containerIsOpen ? null : (
+                            <div className="ml-5 mt-0.5 flex flex-col gap-0.5">
+                              {sectionsInContainer.map((inst) => {
+                                const def = defsByType.get(inst.type);
+                                if (!def) return null;
+                                const sectionIsOpen = openSections[inst.id] ?? true;
+                                const isSectionSelected =
+                                  layerSelection?.kind !== "container" &&
+                                  layerSelection?.sectionId === inst.id;
+                                const groups = getFieldGroupsForSection(inst);
+                                return (
+                                  <div key={inst.id}>
+                                    <div
+                                      className={`flex items-center gap-1 rounded px-1 py-0.5 ${
+                                        isSectionSelected
+                                          ? "bg-zinc-200 dark:bg-zinc-800"
+                                          : "hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleSection(inst.id)}
+                                        className="inline-flex h-5 w-5 items-center justify-center rounded text-[11px] text-zinc-600 hover:bg-zinc-200 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                                        aria-label={sectionIsOpen ? "Collapse section" : "Expand section"}
+                                      >
+                                        {sectionIsOpen ? "▾" : "▸"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setLayerSelection({
+                                            kind: "section",
+                                            containerKey: container.key,
+                                            sectionId: inst.id,
+                                          })
+                                        }
+                                        className="min-w-0 flex-1 truncate text-left text-xs"
+                                      >
+                                        {inst.label ?? def.label}
+                                      </button>
+                                    </div>
+
+                                    {!sectionIsOpen ? null : (
+                                      <div className="ml-5 mt-0.5 flex flex-col gap-0.5">
+                                        {groups.map((group) => {
+                                          const mediaMap = coerceSectionMediaMap(inst.data._media);
+                                          const mediaCount = (mediaMap[group.key] ?? []).length;
+                                          const isGroupSelected =
+                                            layerSelection?.kind === "group" &&
+                                            layerSelection.sectionId === inst.id &&
+                                            layerSelection.groupKey === group.key;
+                                          return (
+                                            <button
+                                              key={`${inst.id}.${group.key}`}
+                                              type="button"
+                                              onClick={() =>
+                                                setLayerSelection({
+                                                  kind: "group",
+                                                  containerKey: container.key,
+                                                  sectionId: inst.id,
+                                                  groupKey: group.key,
+                                                })
+                                              }
+                                              className={`flex items-center justify-between rounded px-1 py-0.5 text-left text-[11px] ${
+                                                isGroupSelected
+                                                  ? "bg-zinc-200 dark:bg-zinc-800"
+                                                  : "hover:bg-zinc-100 dark:hover:bg-zinc-900"
+                                              }`}
+                                            >
+                                              <span className="truncate">{group.label}</span>
+                                              <span className="ml-2 text-[10px] text-zinc-600 dark:text-zinc-400">
+                                                {group.fields.length}
+                                                {group.allowImageComponents ? `+${mediaCount}` : ""}
+                                              </span>
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="xl:col-span-8 rounded-xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950">
+                  {!selectedContainer ? (
+                    <div className="text-xs text-zinc-600 dark:text-zinc-400">Select a layer to edit properties.</div>
+                  ) : (
+                    <div className="flex flex-col gap-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+                          {layerSelection?.kind === "group"
+                            ? "Group Properties"
+                            : layerSelection?.kind === "section"
+                              ? "Section Properties"
+                              : "Container Properties"}
+                        </div>
+                        <div className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                          {selectedContainer.label}
+                        </div>
+                      </div>
+
+                      {layerSelection?.kind === "container" || !layerSelection ? (
+                        <div className="flex flex-col gap-3">
+                          <label className="flex flex-col gap-1">
+                            <span className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                              Container Name
+                            </span>
+                            <input
+                              value={selectedContainer.label}
+                              onChange={(e) => renameContainerLabel(selectedContainer.key, e.target.value)}
+                              className="h-8 rounded-lg border border-zinc-200 bg-white px-2 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                            />
+                          </label>
+                          <div className="flex flex-wrap gap-1.5">
+                            {sectionDefs
+                              .filter((d) => {
+                                const containerDef = containerDefs.find((def) => def.key === selectedContainer.key);
+                                if (!containerDef?.allowedSectionTypes?.length) return true;
+                                return containerDef.allowedSectionTypes.includes(d.key);
+                              })
+                              .map((d) => (
+                                <button
+                                  key={d.key}
+                                  type="button"
+                                  onClick={() => addSection(d.key, selectedContainer.key)}
+                                  className="inline-flex h-7 items-center justify-center rounded border border-zinc-200 bg-white px-2 text-[11px] font-medium text-zinc-900 hover:bg-zinc-100 dark:border-zinc-800 dark:bg-black dark:text-zinc-50 dark:hover:bg-zinc-900"
+                                >
+                                  Add {d.label}
+                                </button>
+                              ))}
+                          </div>
+                          <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-black">
+                            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+                              Sections
+                            </div>
+                            <div className="flex flex-col gap-1">
+                              {selectedSectionsInContainer.map((section, index) => {
+                                const def = defsByType.get(section.type);
+                                if (!def) return null;
+                                return (
+                                  <div key={section.id} className="flex items-center gap-1 rounded border border-zinc-200 bg-white px-2 py-1 dark:border-zinc-800 dark:bg-zinc-950">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setLayerSelection({
+                                          kind: "section",
+                                          containerKey: selectedContainer.key,
+                                          sectionId: section.id,
+                                        })
+                                      }
+                                      className="min-w-0 flex-1 truncate text-left text-xs"
+                                    >
+                                      {section.label ?? def.label}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={index === 0}
+                                      onClick={() => moveSectionWithinContainer(selectedContainer.key, section.id, -1)}
+                                      className="h-6 rounded border border-zinc-200 px-2 text-[11px] disabled:opacity-50 dark:border-zinc-800"
+                                    >
+                                      ↑
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={index === selectedSectionsInContainer.length - 1}
+                                      onClick={() => moveSectionWithinContainer(selectedContainer.key, section.id, 1)}
+                                      className="h-6 rounded border border-zinc-200 px-2 text-[11px] disabled:opacity-50 dark:border-zinc-800"
+                                    >
+                                      ↓
+                                    </button>
+                                  </div>
+                                );
+                              })}
                             </div>
                           </div>
                         </div>
+                      ) : null}
 
-                        <button
-                          type="button"
-                          className="shrink-0 rounded-md p-1 text-zinc-600 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-50"
-                          aria-label="Remove section"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            removeSection(inst.id);
-                          }}
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      </div>
+                      {(() => {
+                        const activeSelection = layerSelection;
+                        if (!activeSelection || activeSelection.kind === "container") return null;
 
-                      {sectionIsOpen ? (
-                        <div id={sectionPanelId} className="mt-4 flex flex-col gap-3">
-                          {def.fields.map((f: TemplateField) => {
-                            const v = sectionValue ? sectionValue[f.key] : undefined;
-                            const fieldIsOpen = Boolean(openFields[`${inst.id}.${f.key}`]);
-                            const fieldPanelId = `field-${inst.id}-${f.key}`;
+                        const section = sectionById.get(activeSelection.sectionId);
+                        if (!section) {
+                          return (
+                            <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                              Select a section in the layer tree.
+                            </div>
+                          );
+                        }
+                        const def = defsByType.get(section.type);
+                        if (!def) {
+                          return (
+                            <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                              Unknown section type.
+                            </div>
+                          );
+                        }
+                        const groups = getFieldGroupsForSection(section);
+                        const targetGroupKey =
+                          activeSelection.kind === "group"
+                            ? activeSelection.groupKey
+                            : groups[0]?.key;
+                        const group = groups.find((item) => item.key === targetGroupKey) ?? groups[0];
+                        if (!group) {
+                          return (
+                            <div className="text-xs text-zinc-600 dark:text-zinc-400">
+                              No groups configured for this section.
+                            </div>
+                          );
+                        }
 
-                            const setSectionField = (value: unknown) => {
-                              const next = (sectionInstances ?? []).map((s) =>
-                                s.id === inst.id ? { ...s, data: { ...(s.data ?? {}), [f.key]: value } } : s,
-                              );
-                              setSectionInstances(next);
+                        const sectionValue = section.data;
+                        const mediaMap = coerceSectionMediaMap(sectionValue._media);
+                        const mediaItems = mediaMap[group.key] ?? [];
+                        const fieldIsOpenDefault = true;
+
+                        const updateSectionData = (
+                          updater: (prevData: Record<string, unknown>) => Record<string, unknown>,
+                        ) => {
+                          const next = (sectionInstances ?? []).map((s) =>
+                            s.id === section.id ? { ...s, data: updater(s.data ?? {}) } : s,
+                          );
+                          setSectionInstances(next);
+                        };
+
+                        const updateGroupMedia = (
+                          groupKey: string,
+                          updater: (items: SectionMediaItem[]) => SectionMediaItem[],
+                        ) => {
+                          updateSectionData((prevData) => {
+                            const currentMap = coerceSectionMediaMap(prevData._media);
+                            const current = currentMap[groupKey] ?? [];
+                            return {
+                              ...prevData,
+                              _media: {
+                                ...currentMap,
+                                [groupKey]: updater(current),
+                              },
                             };
+                          });
+                        };
 
-                            const summary =
-                              f.type === "stringList"
-                                ? Array.isArray(v)
-                                  ? `${v.length} items`
-                                  : "0 items"
-                                : typeof v === "string"
-                                  ? v.trim()
-                                    ? v
-                                        .trim()
-                                        .replaceAll(/<[^>]+>/g, "")
-                                        .replaceAll(/\s+/g, " ")
-                                        .slice(0, 60)
-                                    : "—"
-                                  : "—";
+                        return (
+                          <div className="flex flex-col gap-3">
+                            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-black">
+                              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+                                Section
+                              </div>
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <input
+                                  value={section.label ?? ""}
+                                  onChange={(e) => renameSectionLabel(section.id, e.target.value)}
+                                  placeholder={def.label}
+                                  className="h-8 rounded-lg border border-zinc-200 bg-white px-2 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                                />
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => duplicateSection(section.id)}
+                                    className="h-8 rounded border border-zinc-200 px-2 text-[11px] dark:border-zinc-800"
+                                  >
+                                    Duplicate
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeSection(section.id)}
+                                    className="h-8 rounded border border-red-200 px-2 text-[11px] text-red-700 dark:border-red-900 dark:text-red-400"
+                                  >
+                                    Delete
+                                  </button>
+                                  <select
+                                    value={selectedContainer.key}
+                                    onChange={(e) => moveSectionToContainer(section.id, e.target.value)}
+                                    className="h-8 rounded border border-zinc-200 bg-white px-2 text-[11px] outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                                  >
+                                    {containerDefs.map((target) => (
+                                      <option key={target.key} value={target.key}>
+                                        {target.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                            </div>
 
-                            return (
-                              <div
-                                key={f.key}
-                                className="rounded-2xl border border-zinc-200 bg-white p-3 dark:border-zinc-800 dark:bg-zinc-950"
-                              >
-                                <button
-                                  type="button"
-                                  className="flex w-full items-center justify-between gap-4 text-left"
-                                  aria-expanded={fieldIsOpen}
-                                  aria-controls={fieldPanelId}
-                                  onClick={() => toggleField(inst.id, f.key)}
-                                >
-                                  <div className="min-w-0">
-                                    <div className="text-xs font-semibold">{f.label}</div>
-                                    <div className="mt-1 truncate text-xs text-zinc-600 dark:text-zinc-400">
-                                      {summary}
-                                    </div>
-                                  </div>
-                                  <div className="shrink-0 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                                    {fieldIsOpen ? "Hide" : "Show"}
-                                  </div>
-                                </button>
+                            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-black">
+                              <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+                                Groups
+                              </div>
+                              <div className="flex flex-wrap gap-1">
+                                {groups.map((g) => {
+                                  const isActive = g.key === group.key;
+                                  return (
+                                    <button
+                                      key={g.key}
+                                      type="button"
+                                      onClick={() =>
+                                        setLayerSelection({
+                                          kind: "group",
+                                          containerKey: selectedContainer.key,
+                                          sectionId: section.id,
+                                          groupKey: g.key,
+                                        })
+                                      }
+                                      className={`h-7 rounded px-2 text-[11px] ${
+                                        isActive
+                                          ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-black"
+                                          : "border border-zinc-200 bg-white text-zinc-900 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-50"
+                                      }`}
+                                    >
+                                      {g.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
 
-                                {fieldIsOpen ? (
-                                  <div id={fieldPanelId} className="mt-3">
-                                    {f.type === "text" ? (
-                                      <RichTextEditor
-                                        value={typeof v === "string" ? v : ""}
-                                        onChange={setSectionField}
-                                        placeholder={f.placeholder}
-                                        minHeightClassName="min-h-[160px]"
-                                      />
-                                    ) : f.type === "image" ? (
-                                      <TemplateImageField
-                                        sessionToken={sessionToken}
-                                        value={typeof v === "string" ? v : ""}
-                                        placeholder={f.placeholder}
-                                        disabled={isUploadingTemplateImage}
-                                        error={templateImageUploadError}
-                                        onChange={setSectionField}
-                                        onUpload={uploadImage}
-                                      />
-                                    ) : f.type === "stringList" ? (
-                                      <div className="flex flex-col gap-2">
-                                        <textarea
-                                          value={
-                                            Array.isArray(v)
-                                              ? v.filter((x) => typeof x === "string").join("\n")
-                                              : ""
-                                          }
-                                          onChange={(e) =>
-                                            setSectionField(
-                                              e.target.value
-                                                .split("\n")
-                                                .map((s) => s.trim())
-                                                .filter(Boolean),
+                            <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-800 dark:bg-black">
+                              <div className="mb-2 flex items-center justify-between">
+                                <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+                                  {group.label}
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  {group.allowImageComponents ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateGroupMedia(group.key, (items) => [
+                                            ...items,
+                                            {
+                                              id: `${group.key}-${Date.now().toString(36)}-${Math.random()
+                                                .toString(36)
+                                                .slice(2, 6)}`,
+                                              url: "",
+                                              alt: "",
+                                              caption: "",
+                                            },
+                                          ])
+                                        }
+                                        className="h-6 rounded border border-zinc-200 bg-white px-2 text-[10px] dark:border-zinc-800 dark:bg-zinc-950"
+                                      >
+                                        + sub
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={mediaItems.length === 0}
+                                        onClick={() =>
+                                          updateGroupMedia(group.key, (items) => items.slice(0, -1))
+                                        }
+                                        className="h-6 rounded border border-zinc-200 bg-white px-2 text-[10px] disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950"
+                                      >
+                                        - sub
+                                      </button>
+                                    </>
+                                  ) : null}
+                                </div>
+                              </div>
+
+                              {group.allowImageComponents && mediaItems.length > 0 ? (
+                                <div className="mb-2 flex flex-col gap-2">
+                                  {mediaItems.map((item) => (
+                                    <div key={item.id} className="rounded border border-zinc-200 bg-white p-2 dark:border-zinc-800 dark:bg-zinc-950">
+                                      <div className="mb-1 flex items-center justify-between">
+                                        <div className="text-[10px] font-semibold uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
+                                          Sub Component
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            updateGroupMedia(group.key, (items) =>
+                                              items.filter((x) => x.id !== item.id),
                                             )
                                           }
-                                          placeholder={f.placeholder}
-                                          className="min-h-[120px] w-full rounded-2xl border border-zinc-200 bg-white p-3 text-sm leading-6 outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
-                                        />
-                                        <div className="text-xs text-zinc-600 dark:text-zinc-400">
-                                          One item per line.
-                                        </div>
+                                          className="text-[10px] font-medium text-red-700 underline dark:text-red-400"
+                                        >
+                                          Remove
+                                        </button>
                                       </div>
-                                    ) : (
-                                      <input
-                                        value={typeof v === "string" ? v : ""}
-                                        onChange={(e) => setSectionField(e.target.value)}
-                                        placeholder={f.placeholder}
-                                        className="h-10 w-full rounded-xl border border-zinc-200 bg-white px-3 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                                      <TemplateImageField
+                                        sessionToken={sessionToken}
+                                        value={item.url}
+                                        placeholder="https://..."
+                                        disabled={isUploadingTemplateImage}
+                                        error={templateImageUploadError}
+                                        onChange={(nextUrl) =>
+                                          updateGroupMedia(group.key, (items) =>
+                                            items.map((x) =>
+                                              x.id === item.id ? { ...x, url: nextUrl } : x,
+                                            ),
+                                          )
+                                        }
+                                        onUpload={uploadImage}
                                       />
-                                    )}
-                                  </div>
-                                ) : null}
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : null}
+
+                              <div className="flex flex-col gap-2">
+                                {group.fields.map((f: TemplateField) => {
+                                  const v = sectionValue ? sectionValue[f.key] : undefined;
+                                  const fieldKey = `${section.id}.${f.key}`;
+                                  const fieldIsOpen = openFields[fieldKey] ?? fieldIsOpenDefault;
+                                  const summary =
+                                    f.type === "stringList"
+                                      ? Array.isArray(v)
+                                        ? `${v.length} items`
+                                        : "0 items"
+                                      : typeof v === "string"
+                                        ? v.trim()
+                                          ? v
+                                              .trim()
+                                              .replaceAll(/<[^>]+>/g, "")
+                                              .replaceAll(/\s+/g, " ")
+                                              .slice(0, 60)
+                                          : "—"
+                                        : "—";
+
+                                  const setSectionField = (value: unknown) => {
+                                    updateSectionData((prevData) => ({ ...prevData, [f.key]: value }));
+                                  };
+
+                                  return (
+                                    <div key={f.key} className="rounded border border-zinc-200 bg-white p-2 dark:border-zinc-800 dark:bg-zinc-950">
+                                      <button
+                                        type="button"
+                                        className="flex w-full items-center justify-between text-left"
+                                        onClick={() => toggleField(section.id, f.key)}
+                                      >
+                                        <div className="min-w-0">
+                                          <div className="text-xs font-semibold">{f.label}</div>
+                                          <div className="truncate text-[11px] text-zinc-600 dark:text-zinc-400">
+                                            {summary}
+                                          </div>
+                                        </div>
+                                        <div className="text-[11px] text-zinc-600 dark:text-zinc-400">
+                                          {fieldIsOpen ? "Hide" : "Show"}
+                                        </div>
+                                      </button>
+
+                                      {!fieldIsOpen ? null : (
+                                        <div className="mt-2">
+                                          {f.type === "text" ? (
+                                            <RichTextEditor
+                                              value={typeof v === "string" ? v : ""}
+                                              onChange={setSectionField}
+                                              placeholder={f.placeholder}
+                                              minHeightClassName="min-h-[140px]"
+                                            />
+                                          ) : f.type === "image" ? (
+                                            <TemplateImageField
+                                              sessionToken={sessionToken}
+                                              value={typeof v === "string" ? v : ""}
+                                              placeholder={f.placeholder}
+                                              disabled={isUploadingTemplateImage}
+                                              error={templateImageUploadError}
+                                              onChange={setSectionField}
+                                              onUpload={uploadImage}
+                                            />
+                                          ) : f.type === "stringList" ? (
+                                            <textarea
+                                              value={
+                                                Array.isArray(v)
+                                                  ? v.filter((x) => typeof x === "string").join("\n")
+                                                  : ""
+                                              }
+                                              onChange={(e) =>
+                                                setSectionField(
+                                                  e.target.value
+                                                    .split("\n")
+                                                    .map((s) => s.trim())
+                                                    .filter(Boolean),
+                                                )
+                                              }
+                                              placeholder={f.placeholder}
+                                              className="min-h-[96px] w-full rounded border border-zinc-200 bg-white p-2 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                                            />
+                                          ) : (
+                                            <input
+                                              value={typeof v === "string" ? v : ""}
+                                              onChange={(e) => setSectionField(e.target.value)}
+                                              placeholder={f.placeholder}
+                                              className="h-8 w-full rounded border border-zinc-200 bg-white px-2 text-sm outline-none ring-zinc-400 focus:ring-2 dark:border-zinc-800 dark:bg-zinc-950"
+                                            />
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
                               </div>
-                            );
-                          })}
-                        </div>
-                      ) : null}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
-                  );
-                })}
+                  )}
+                </div>
               </div>
             </div>
           ) : (

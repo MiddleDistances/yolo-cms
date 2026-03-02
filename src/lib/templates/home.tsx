@@ -1,7 +1,12 @@
 import Link from "next/link";
 import * as React from "react";
 import { CmsInlineText, CmsSelectable } from "./cmsPreviewBridge";
-import type { TemplateDefinition, TemplateSectionDefinition } from "./types";
+import {
+  orderSectionsByContainers,
+  type TemplateDefinition,
+  type TemplateSectionContainer,
+  type TemplateSectionDefinition,
+} from "./types";
 
 export type HomeHeroContent = {
   kicker: string;
@@ -32,15 +37,21 @@ export type HomeFooterContent = {
 
 export type HomeSectionType = "hero" | "highlights" | "features" | "newsletter" | "footer";
 
+type HomeSectionBase = {
+  id: string;
+  label?: string;
+};
+
 export type HomeSectionInstance =
-  | { id: string; type: "hero"; data: HomeHeroContent }
-  | { id: string; type: "highlights"; data: HomeHighlightsContent }
-  | { id: string; type: "features"; data: HomeFeaturesContent }
-  | { id: string; type: "newsletter"; data: HomeNewsletterContent }
-  | { id: string; type: "footer"; data: HomeFooterContent };
+  | (HomeSectionBase & { type: "hero"; data: HomeHeroContent })
+  | (HomeSectionBase & { type: "highlights"; data: HomeHighlightsContent })
+  | (HomeSectionBase & { type: "features"; data: HomeFeaturesContent })
+  | (HomeSectionBase & { type: "newsletter"; data: HomeNewsletterContent })
+  | (HomeSectionBase & { type: "footer"; data: HomeFooterContent });
 
 export type HomeTemplateContent = {
   _sections: HomeSectionInstance[];
+  _containers: TemplateSectionContainer[];
 };
 
 const heroSection: TemplateSectionDefinition<HomeHeroContent> = {
@@ -150,6 +161,7 @@ export const homeTemplate: TemplateDefinition<HomeTemplateContent> = {
   key: "home",
   label: "Home",
   sections: homeSections,
+  containers: [{ key: "main", label: "Main", description: "Primary page flow" }],
   defaultContent: {
     _sections: [
       { id: "hero-1", type: "hero", data: heroSection.defaultContent },
@@ -157,6 +169,14 @@ export const homeTemplate: TemplateDefinition<HomeTemplateContent> = {
       { id: "features-1", type: "features", data: featuresSection.defaultContent },
       { id: "newsletter-1", type: "newsletter", data: newsletterSection.defaultContent },
       { id: "footer-1", type: "footer", data: footerSection.defaultContent },
+    ],
+    _containers: [
+      {
+        id: "main",
+        key: "main",
+        label: "Main",
+        sectionIds: ["hero-1", "highlights-1", "features-1", "newsletter-1", "footer-1"],
+      },
     ],
   },
 };
@@ -168,11 +188,12 @@ export function HomeTemplate({
   content: HomeTemplateContent;
   preview?: boolean;
 }) {
+  const sections = orderSectionsByContainers(content._sections ?? [], content._containers ?? []);
   return (
     <div className="min-h-screen bg-zinc-50 font-sans text-zinc-900">
       <main className="mx-auto w-full max-w-5xl px-6 py-16">
         <div className="flex flex-col gap-14">
-          {(content._sections ?? []).map((s) => {
+          {sections.map((s) => {
             if (s.type === "hero")
               return <HomeHeroSection key={s.id} id={s.id} content={s.data} preview={preview} />;
             if (s.type === "highlights")

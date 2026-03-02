@@ -297,6 +297,30 @@
   font-size: 1.02rem;
 }
 
+.drill-media-stack {
+  margin-top: 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.drill-media-card {
+  padding: 12px;
+}
+
+.drill-media-image {
+  width: 100%;
+  border-radius: var(--drill-radius-sm);
+  border: 1px solid var(--drill-color-border);
+  object-fit: cover;
+  background: #fff;
+}
+
+.drill-media-caption {
+  margin-top: 8px;
+  font-size: 0.86rem;
+  color: var(--drill-color-text-muted);
+}
+
 .drill-feature-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
